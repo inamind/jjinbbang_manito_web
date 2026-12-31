@@ -1,0 +1,160 @@
+import { chromium } from 'playwright-core'
+import { spawn } from 'node:child_process'
+import { mkdtemp, mkdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+const dir = await mkdtemp(join(tmpdir(), 'bun-test-'))
+const password = randomUUID(),
+  base = 'http://127.0.0.1:4199'
+const server = spawn(process.execPath, ['server.js'], {
+  env: {
+    ...process.env,
+    NODE_ENV: 'test',
+    TEST_DATA_DIR: dir,
+    PORT: '4199',
+    HOST: '127.0.0.1',
+    PUBLIC_ORIGIN: '',
+    SHEET_ID: '',
+    ADMIN_PASSWORD: password,
+  },
+  stdio: ['ignore', 'pipe', 'inherit'],
+})
+let browser, p
+try {
+  await once(server.stdout, 'data')
+  await mkdir('.local', { recursive: true })
+  browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' })
+  p = await browser.newPage({ viewport: { width: 360, height: 740 }, reducedMotion: 'reduce' })
+  const errors = []
+  p.on('pageerror', (e) => errors.push(e.message))
+  p.setDefaultTimeout(5000)
+  const action = (a) => p.locator('[data-action="' + a + '"]:visible').click()
+  const fill = (k, v) =>
+    p
+      .locator('[name="' + k + '"]')
+      .first()
+      .fill(v)
+  const submit = () => p.locator('form button:not([type])').first().click()
+  const wait = async (selector) => {
+    await p.waitForSelector(selector)
+    await p.waitForSelector('body:not(.busy)')
+    await p.evaluate(() => document.fonts.ready)
+  }
+  const snap = async (name) => {
+    await p.evaluate(() => document.fonts.ready)
+    assert.equal(
+      await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      true,
+      'horizontal overflow ' + name,
+    )
+    await p.screenshot({ path: '.local/' + name + '.png', animations: 'disabled', fullPage: true })
+  }
+  const advance = async () => {
+    await action('advance')
+    await p.locator('dialog .primary').click()
+    await wait('main.admin details')
+  }
+  const post = async (action, data = {}, token = '') => {
+    const r = await p.request.post(base + '/api', {
+      headers: { Origin: base, Authorization: 'Bearer ' + token },
+      data: { action, data },
+    })
+    const result = await r.json()
+    assert.ok(!result.error, result.message)
+    return result.data
+  }
+  await p.goto(base)
+  await wait('.landing')
+  await snap('mobile')
+  await action('id')
+  await fill('login', 'friend0')
+  await submit()
+  await fill('name', '찐빵')
+  await fill('pin', '0001')
+  await submit()
+  await wait('.tabs')
+  let members = []
+  for (let i = 1; i <= 4; i++)
+    members.push(await post('register', { login: 'friend' + i, name: '친구' + i, pin: '0001' }))
+  const a = await browser.newPage({ viewport: { width: 1250, height: 880 }, reducedMotion: 'reduce' })
+  a.on('pageerror', (e) => errors.push(e.message))
+  const user = p
+  p = a
+  await p.goto(base)
+  await wait('.landing')
+  await snap('desktop')
+  await action('admin')
+  await fill('password', password)
+  await submit()
+  await wait('main.admin')
+  await advance()
+  await snap('admin')
+  await p.setViewportSize({ width: 360, height: 740 })
+  await snap('admin-mobile')
+  p = user
+  await p.locator('header [data-action="refresh"]').click()
+  await wait('form[data-kind="save"]')
+  await snap('song-form')
+  await p.locator('[name="title"]').nth(1).fill('임시 작성')
+  for (let i = 0; i < 2; i++) {
+    const f = p.locator('form').nth(i)
+    if (i === 1) assert.equal(await f.locator('[name="title"]').inputValue(), '임시 작성')
+    await f.locator('[name="title"]').fill('테스트 곡 ' + i)
+    await f.locator('[name="artist"]').fill('친구')
+    await f.locator('[name="reason"]').fill('추천 이유 <b>문자열</b>')
+    await f.locator('button:not([type])').click()
+    await wait('form[data-kind="save"]')
+  }
+  for (const member of members) {
+    const info = await post('home', {}, member.token)
+    for (const edge of info.sent)
+      await post(
+        'save',
+        { id: edge.id, title: '테스트 노래', artist: '테스트 가수', reason: '즐거운 하루!', url: '' },
+        member.token,
+      )
+  }
+  p = a
+  await action('refresh')
+  await wait('main.admin')
+  await advance()
+  await advance()
+  p = user
+  await action('tab:1')
+  await wait('.pick')
+  await p.locator('input[type="checkbox"]').first().check()
+  await submit()
+  await wait('.song .chip')
+  await snap('select')
+  p = a
+  await action('refresh')
+  await wait('main.admin')
+  await advance()
+  for (const t of ['recommendations', 'performances', 'assignments']) {
+    await action('images')
+    await action('image:' + t)
+    await wait('#preview img')
+    await p.locator('#preview img').evaluate((img) => img.decode())
+    assert.equal(await p.locator('#preview img').evaluate((img) => img.naturalWidth), 1080)
+    const download = p.waitForEvent('download')
+    await action('download')
+    assert.ok((await download).suggestedFilename().startsWith('manitto_' + t))
+    await p.locator('dialog .round').click()
+  }
+  await action('settings')
+  await action('reset')
+  await fill('confirm', '초기화')
+  await submit()
+  await wait('.landing')
+  assert.deepEqual(errors, [])
+  console.log('Browser tests passed')
+} catch (e) {
+  if (p) console.log((await p.locator('body').innerText()).slice(0, 500))
+  throw e
+} finally {
+  await browser?.close()
+  server.kill()
+}

@@ -1,0 +1,771 @@
+import { icon } from './icons.js'
+import { makeImage } from './image.js'
+
+const $ = (s) => document.querySelector(s),
+  app = $('main'),
+  dialog = $('dialog')
+const esc = (v) =>
+  String(v ?? '').replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+  )
+const stages = ['모집', '추천 등록', '추천 마감', '곡 공개', '정체 공개']
+const status = ['참여자 모집 중', '추천곡 등록 중', '추천 마감', '연주곡 선택 중', '정체 공개']
+const next = ['게임 시작하기', '추천 마감하기', '추천곡 공개하기', '마니또 정체 공개하기']
+let event,
+  session,
+  token = '',
+  screen = 'start',
+  login = '',
+  tab = 0,
+  busy = false,
+  timer,
+  picture
+const drafts = new Map()
+document.addEventListener('input', (e) => {
+  const form = e.target.form
+  if (form?.dataset.kind === 'save') drafts.set(form.dataset.id, Object.fromEntries(new FormData(form)))
+})
+const btn = (action, text, css = '', extra = '') =>
+  '<button type="button" data-action="' + action + '" class="' + css + '" ' + extra + '>' + text + '</button>'
+const round = (action, k, label) => btn(action, icon(k), 'round', 'aria-label="' + label + '"')
+const submit = (text, css = 'primary') =>
+  '<div role="alert" class="error"></div><button class="' + css + '">' + text + '</button>'
+const field = (label, name, type = 'text', attrs = '', value = '') =>
+  '<label>' +
+  label +
+  '<input type="' +
+  type +
+  '" name="' +
+  name +
+  '" ' +
+  attrs +
+  ' value="' +
+  esc(value) +
+  '"></label>'
+const pin = (label = 'PIN 4자리', name = 'pin') =>
+  field(
+    label,
+    name,
+    'password',
+    'required inputmode="numeric" minlength="4" maxlength="4" pattern="[0-9]{4}" autocomplete="off"',
+  )
+const area = (label, name, val) =>
+  '<label>' +
+  label +
+  '<textarea name="' +
+  name +
+  '" rows="3" maxlength="500">' +
+  esc(val) +
+  '</textarea></label>'
+const mini = '<img class="mini" src="bun.svg" alt="">'
+const chip = (text, done) => '<span class="chip ' + (done ? 'ok' : '') + '">' + text + '</span>'
+const tag = () => '<span class="tag">' + status[event.stage] + '</span>'
+function steps() {
+  return (
+    '<div class="steps" aria-label="게임 진행 단계">' +
+    stages
+      .map(
+        (s, i) =>
+          '<span class="' +
+          (i < event.stage ? 'past' : i === event.stage ? 'now' : '') +
+          '" ' +
+          (i === event.stage ? 'aria-current="step"' : '') +
+          '><b>' +
+          (i < event.stage ? icon('check') : i + 1) +
+          '</b>' +
+          s +
+          '</span>',
+      )
+      .join('') +
+    '</div>'
+  )
+}
+function toast(text) {
+  clearTimeout(timer)
+  $('#toast').textContent = text
+  timer = setTimeout(() => ($('#toast').textContent = ''), 3000)
+}
+function modal(title, html) {
+  dialog.innerHTML =
+    '<div class="bar"><h2>' +
+    title +
+    '</h2>' +
+    round('cancel', 'close', '닫기') +
+    '</div><div class="stack">' +
+    html +
+    '<div class="error" role="alert"></div></div>'
+  if (!dialog.open) dialog.showModal()
+}
+function confirmBox(title, info, action, label, css = 'primary') {
+  modal(title, '<p>' + info + '</p>' + btn(action, label, css) + btn('cancel', '취소', 'simple'))
+}
+function help() {
+  modal(
+    '찐빵 마니또 놀이법',
+    mini +
+      [
+        '활동명과 네 자리 PIN으로 가입해요. 5명 이상 모이면 관리자가 게임을 시작해요.',
+        '무작위로 배정된 두 친구에게 각각 한 곡씩 추천해요. 내 정체는 비밀이에요!',
+        '추천이 마감되면 수정할 수 없어요. 관리자가 곡을 공개할 때까지 기다려 주세요.',
+        '나에게 도착한 곡 중 연주하고 싶은 한 곡 또는 두 곡을 선택해요.',
+        '마니또가 공개되면 모두의 추천과 최종 연주곡을 함께 볼 수 있어요.',
+      ]
+        .map((text, i) => '<div><h3>' + (i + 1) + '. ' + stages[i] + '</h3><p>' + text + '</p></div>')
+        .join('') +
+      btn('cancel', '알겠어요', 'yellow'),
+  )
+}
+function title() {
+  if (event.name.replaceAll(' ', '') !== '찐빵마니또')
+    return '<h1 class="custom">' + esc(event.name) + '</h1>'
+  return (
+    '<h1 aria-label="찐빵 마니또"><svg class="title" viewBox="0 0 380 88" aria-hidden="true">' +
+    [
+      '<g transform="translate(0 5)" stroke="#392321" stroke-width="10">',
+      '<g stroke="#392321" stroke-width="10">',
+      '<g stroke="#fffaf0" stroke-width="3">',
+    ]
+      .map(
+        (g) =>
+          g +
+          '<text x="190" y="68" text-anchor="middle" fill="#fffaf0">찐빵 <tspan fill="#ff8295">마니또</tspan></text></g>',
+      )
+      .join('') +
+    '<path d="m16 28 7 8M6 45l11 2m339-17 7-9m-2 21 11-3" stroke="#392321" stroke-width="4.5" stroke-linecap="round"/></svg></h1>'
+  )
+}
+function landing() {
+  return (
+    '<section class="sheet landing"><div class="scene"><div class="row">' +
+    tag() +
+    btn('help', '?', 'round help', 'aria-label="게임 방법"') +
+    '</div><img class="mascot" src="bun.svg" alt="헤드폰을 쓰고 편지를 든 찐빵"></div><div class="welcome">' +
+    title() +
+    (event.date
+      ? '<div class="date">' + icon('calendar') + esc(event.date.replaceAll('-', '. ')) + '</div>'
+      : '') +
+    '<p class="notice">' +
+    esc(event.notice) +
+    '</p><div class="actions">' +
+    btn('id', icon('person') + '참여자로 시작하기' + icon('arrow'), 'primary') +
+    btn('admin', icon('lock') + '관리자 로그인') +
+    '</div></div></section>'
+  )
+}
+function auth() {
+  const heading = {
+    id: '아이디 입력',
+    register: '참여자 가입',
+    login: '참여자 로그인',
+    admin: '관리자 로그인',
+    change: '새 PIN 설정',
+  }[screen]
+  const body = {
+    id:
+      field(
+        '아이디',
+        'login',
+        'text',
+        'required autocomplete="username" minlength="2" maxlength="32" autocapitalize="none"',
+        login,
+      ) +
+      '<p class="sub">영문, 숫자, 밑줄, 하이픈을 사용할 수 있어요. 처음이라면 다음 화면에서 가입해 주세요.</p>',
+    admin: field('관리자 암호', 'password', 'password', 'required autocomplete="current-password"'),
+    register:
+      '<p>아이디 <b>' +
+      esc(login) +
+      '</b></p>' +
+      field('활동명', 'name', 'text', 'required maxlength="30"') +
+      pin() +
+      '<p class="sub">활동명은 친구들에게 공개돼요. PIN은 기억해 주세요.</p>',
+    login: '<p>아이디 <b>' + esc(login) + '</b></p>' + pin(),
+    change: '<p>임시 PIN을 새 PIN으로 변경해 주세요.</p>' + pin('임시 PIN', 'old') + pin('새 PIN'),
+  }[screen]
+  return (
+    '<section class="sheet"><div class="row">' +
+    round(screen === 'change' ? 'logout' : 'back', 'back', '뒤로') +
+    tag() +
+    '</div>' +
+    mini +
+    '<form data-kind="' +
+    screen +
+    '"><h1 class="center">' +
+    heading +
+    '</h1>' +
+    body +
+    submit({ id: '다음', register: '가입하고 시작하기', change: '변경하기' }[screen] || '로그인') +
+    '</form></section>'
+  )
+}
+function header(admin = false) {
+  return (
+    '<header class="bar"><h1>' +
+    esc(event.name) +
+    '</h1><div class="wrap">' +
+    round('refresh', 'refresh', '새로고침') +
+    (admin
+      ? btn('settings', '행사 설정', 'compact yellow') + btn('logout', '로그아웃', 'compact')
+      : round('account', 'user', '내 계정')) +
+    '</div></header>' +
+    steps()
+  )
+}
+const youtube = (id) => 'https://www.youtube.com/watch?v=' + id
+function song(s) {
+  if (!s) return '<p class="sub">추천 미등록</p>'
+  return (
+    '<div class="song"><h3>' +
+    esc(s.title) +
+    '</h3><b>' +
+    esc(s.artist) +
+    '</b><p>' +
+    esc(s.reason) +
+    '</p>' +
+    (s.video
+      ? '<div class="wrap">' +
+        btn('play:' + s.video, icon('play') + '재생', 'compact') +
+        '<a href="' +
+        youtube(s.video) +
+        '" target="_blank" rel="noopener noreferrer">YouTube에서 열기 ↗</a></div>'
+      : '') +
+    (s.selected ? '<div>' + chip('연주곡 선택', true) + '</div>' : '') +
+    '</div>'
+  )
+}
+const waiting = (heading, message) =>
+  '<section class="card stack center">' + mini + '<h2>' + heading + '</h2><p>' + message + '</p></section>'
+function targets() {
+  if (!event.stage)
+    return (
+      waiting(
+        '친구들을 기다리고 있어요',
+        session.list.length +
+          '명 참여 중 · 5명부터 시작할 수 있어요.\n게임이 시작되면 내 대상 두 명이 나타나요.',
+      ) + btn('refresh', icon('refresh') + '새로고침', 'yellow')
+    )
+  return (
+    '<div class="row"><h2>나의 마니또 대상</h2>' +
+    chip(session.sent.filter((x) => x.song).length + ' / 2 완료', true) +
+    '</div>' +
+    session.sent
+      .map(
+        ({ id, target, song: s }, i) =>
+          '<section class="card stack" style="--i:' +
+          i +
+          '"><div class="row"><h2>' +
+          esc(target) +
+          '</h2>' +
+          chip(s ? '등록 완료' : '미등록', !!s) +
+          '</div>' +
+          (event.stage !== 1
+            ? song(s)
+            : '<form data-kind="save" data-id="' +
+              id +
+              '">' +
+              field('곡명 *', 'title', 'text', 'required maxlength="100"', s?.title) +
+              field('가수 *', 'artist', 'text', 'required maxlength="100"', s?.artist) +
+              field(
+                'YouTube 링크',
+                'url',
+                'url',
+                'maxlength="500" placeholder="https://youtu.be/…"',
+                s?.video ? youtube(s.video) : '',
+              ) +
+              area('추천 이유', 'reason', s?.reason) +
+              submit(s ? '수정 저장' : '추천곡 저장') +
+              (s ? btn('delete:' + id, '추천 삭제', 'simple') : '') +
+              '</form>') +
+          '</section>',
+      )
+      .join('')
+  )
+}
+function received() {
+  if (event.stage < 3)
+    return waiting('아직 비밀이에요', '관리자가 추천곡을 공개하면\n여기서 내게 온 곡을 확인할 수 있어요.')
+  const songs = session.received.filter((x) => x.song),
+    editable = event.stage === 3
+  const same = songs.length === 2 && ['title', 'artist'].every((k) => songs[0].song[k] === songs[1].song[k])
+  return (
+    '<form data-kind="select"><h2>받은 추천곡</h2>' +
+    (same ? '<p>두 마니또가 같은 곡을 추천했어요. 각각 선택할 수 있어요.</p>' : '') +
+    session.received
+      .map(
+        ({ slot, giver, song: s }, i) =>
+          '<section class="card stack" style="--i:' +
+          i +
+          '"><h3>마니또 ' +
+          slot +
+          (giver ? ' · ' + esc(giver) : '') +
+          '</h3>' +
+          song(s) +
+          (s && editable
+            ? '<label class="pick"><input type="checkbox" name="ids" value="' +
+              s.id +
+              '" ' +
+              (s.selected ? 'checked' : '') +
+              '>연주곡으로 선택</label>'
+            : '') +
+          '</section>',
+      )
+      .join('') +
+    (!songs.length
+      ? '<p>추천이 등록되지 않아 선택할 곡이 없어요.</p>'
+      : editable
+        ? submit('연주곡 선택 저장')
+        : '<p>연주곡 선택이 마감됐어요.</p>') +
+    '</form>'
+  )
+}
+function roster() {
+  return (
+    '<h2>참여 현황 · ' +
+    session.list.length +
+    '명</h2><div class="card stack">' +
+    session.list
+      .map(
+        (p) =>
+          '<div class="row"><b>' +
+          esc(p.name) +
+          '</b>' +
+          (event.stage ? chip(p.done ? '추천 완료' : '추천 중', p.done) : '') +
+          '</div>' +
+          (p.received
+            ? p.received
+                .map((r) => '<div><p>보낸 사람 · ' + esc(r.giver) + '</p>' + song(r.song) + '</div>')
+                .join('') + '<div class="line"></div>'
+            : ''),
+      )
+      .join('') +
+    '</div>'
+  )
+}
+function participant() {
+  return (
+    header() +
+    '<div class="stack">' +
+    [targets, received, roster][tab]() +
+    '</div><nav class="tabs">' +
+    ['내 대상', '받은 곡', '참여 현황']
+      .map((t, i) =>
+        btn('tab:' + i, icon(['mail', 'music', 'people'][i]) + t, '', 'aria-current="' + (tab === i) + '"'),
+      )
+      .join('') +
+    '</nav>'
+  )
+}
+function stats() {
+  const { list, total } = session,
+    n = list.length,
+    missing = list.filter((p) => !p.sent.length || p.sent.some((r) => !r.song)),
+    unpicked = list.filter((p) => !p.received.some((r) => r.song?.selected))
+  return { n, total, missing, unpicked, left: 2 * n - total }
+}
+function admin() {
+  const { n, total, missing, unpicked } = stats(),
+    st = event.stage
+  const kpi = (name, value) => '<div>' + name + '<strong>' + value + '</strong></div>'
+  return (
+    header(true) +
+    '<div class="stack"><section class="card stack"><div class="row"><h2>관리자 현황판</h2>' +
+    tag() +
+    '</div><div class="kpis">' +
+    kpi('참여자', n + '명') +
+    kpi('추천곡 등록', total + ' / ' + 2 * n) +
+    kpi('추천 완료율', (n ? Math.round((total / (n * 2)) * 100) : 0) + '%') +
+    kpi('추천 완료 · 미완료', n - missing.length + '명 · ' + missing.length + '명') +
+    kpi('선택 완료 · 미완료', n - unpicked.length + '명 · ' + unpicked.length + '명') +
+    '</div><div class="row">' +
+    (st < 4
+      ? btn('advance', next[st], 'primary', !st && n < 5 ? 'disabled' : '')
+      : '<h3>게임이 끝났어요!</h3>') +
+    btn('images', icon('image') + '공유 이미지', 'yellow', st < 3 ? 'disabled' : '') +
+    '</div>' +
+    (!st && n < 5 ? '<p>' + (5 - n) + '명이 더 모이면 시작할 수 있어요.</p>' : '') +
+    (st < 3 ? '<p class="sub">곡 공개 후 공유 이미지를 저장할 수 있어요.</p>' : '') +
+    '</section><h2>참여자 명단 · ' +
+    n +
+    '명</h2>' +
+    (n
+      ? session.list
+          .map((p, i) => {
+            const chosen = p.received.filter((r) => r.song?.selected).map((r) => esc(r.song.title))
+            return (
+              '<details class="card" style="--i:' +
+              Math.min(i + 1, 6) +
+              '"><summary><span>' +
+              esc(p.name) +
+              '<br><small>' +
+              esc(p.login) +
+              '</small></span>' +
+              (st
+                ? p.sent
+                    .map(
+                      (r, j) =>
+                        '<span class="desktop"><small>대상 ' +
+                        (j + 1) +
+                        ' · ' +
+                        esc(r.target) +
+                        '</small><br>' +
+                        esc(r.song?.title || '미등록') +
+                        '</span>',
+                    )
+                    .join('') +
+                  '<span class="desktop">' +
+                  (chosen.join(', ') || '미선택') +
+                  '</span>' +
+                  chip(
+                    '추천 ' + p.sent.filter((r) => r.song).length + '/2',
+                    p.sent.every((r) => r.song),
+                  ) +
+                  chip(chosen.length ? '선택 완료' : '미선택', chosen.length)
+                : chip('참여 중', true)) +
+              '</summary><div class="details stack">' +
+              p.sent
+                .map((r) => '<div><b>보낸 곡 → ' + esc(r.target) + '</b>' + song(r.song) + '</div>')
+                .join('') +
+              p.received
+                .map((r) => '<div><b>받은 곡 ← ' + esc(r.giver) + '</b>' + song(r.song) + '</div>')
+                .join('') +
+              '<div class="wrap">' +
+              btn('resetPin:' + p.id, 'PIN 초기화', 'compact') +
+              (!st ? btn('remove:' + p.id, '참여자 삭제', 'compact danger') : '') +
+              '</div></div></details>'
+            )
+          })
+          .join('')
+      : waiting('아직 참여자가 없어요', '행사 링크를 친구들에게 알려 주세요.')) +
+    '</div>'
+  )
+}
+function render() {
+  app.className =
+    screen === 'home' ? (session.role === 'admin' ? 'admin' : 'game') : screen === 'start' ? '' : 'auth'
+  app.innerHTML =
+    screen === 'start'
+      ? landing()
+      : screen === 'home'
+        ? session.role === 'admin'
+          ? admin()
+          : participant()
+        : auth()
+  if (event.stage !== 1) drafts.clear()
+  for (const form of app.querySelectorAll('form[data-kind="save"]')) {
+    const draft = drafts.get(form.dataset.id)
+    if (draft) for (const [key, value] of Object.entries(draft)) form.elements.namedItem(key).value = value
+  }
+}
+function navigate(s) {
+  dialog.close()
+  screen = s
+  render()
+  window.scrollTo(0, 0)
+  app.focus({ preventScroll: true })
+}
+async function api(action, data = {}) {
+  const r = await fetch('/api', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    body: JSON.stringify({ action, data }),
+  })
+  if (!r.ok) throw Error()
+  const result = await r.json()
+  if (result.error) throw Object.assign(Error(result.message), { code: result.error })
+  return result.data
+}
+async function start() {
+  drafts.clear()
+  token = ''
+  session = null
+  login = ''
+  tab = 0
+  app.innerHTML = ''
+  dialog.close()
+  event = await api('public')
+  navigate('start')
+}
+async function update(action, data = {}, msg = '') {
+  const result = await api(action, data)
+  if (action === 'save' || action === 'delete') drafts.delete(data.id)
+  if (result.exit || action === 'logout') await start()
+  else {
+    if (result.token) token = result.token
+    session = result
+    event = result.event
+    dialog.close()
+    const target = result.role === 'change' ? 'change' : 'home'
+    if (target === screen) render()
+    else navigate(target)
+  }
+  if (msg) toast(msg)
+}
+
+function settings() {
+  modal(
+    '행사 설정',
+    '<form data-kind="settings">' +
+      field('행사명', 'name', 'text', 'required maxlength="60"', event.name) +
+      field('행사 날짜', 'date', 'date', '', event.date) +
+      area('안내문', 'notice', event.notice) +
+      submit('설정 저장') +
+      '</form><div class="line"></div>' +
+      btn('reset', '기록 보관 후 새 게임', 'danger'),
+  )
+}
+function advance() {
+  const st = event.stage,
+    { n, missing, unpicked, left } = stats()
+  const names = (list) => list.map((p) => esc(p.name)).join(', ')
+  const msg = [
+    n + '명의 마니또를 배정해요. 시작하면 가입, 탈퇴, 삭제 및 재배정이 불가능해요.',
+    '미등록 ' +
+      left +
+      '건 · 미완료 ' +
+      missing.length +
+      '명\n' +
+      names(missing) +
+      '\n마감하면 더 이상 추천을 수정할 수 없어요.',
+    '이제 각 참여자가 받은 곡을 보고 연주곡을 선택할 수 있어요. 추천자는 아직 비밀이에요.',
+    '미등록 ' +
+      left +
+      '건 · 미선택 ' +
+      unpicked.length +
+      '명\n' +
+      names(unpicked) +
+      '\n전체 배정과 추천곡을 공개하고 선택을 확정해요. 미선택 상태도 그대로 확정돼요.',
+  ]
+  confirmBox(next[st], msg[st] + '\n되돌릴 수 없어요.', 'advanceNow:' + crypto.randomUUID(), next[st])
+}
+async function preview(type) {
+  const data = await api('image', { type })
+  picture = await makeImage(data)
+  const share = navigator.canShare?.({ files: [picture] })
+  modal(
+    '이미지 미리보기',
+    '<div id="preview"><img alt="공유 이미지 미리보기"></div>' +
+      btn('download', 'PNG 저장', 'yellow') +
+      (share ? btn('share', '공유하기', 'mint') : '') +
+      btn('images', '종류 다시 선택', 'simple'),
+  )
+  $('#preview img').src = URL.createObjectURL(picture)
+  dialog.scrollTop = 0
+}
+dialog.addEventListener('close', () => {
+  const img = $('#preview img')
+  if (img) URL.revokeObjectURL(img.src)
+})
+async function click(el) {
+  const [a, id] = el.dataset.action.split(':')
+  const person = () => session.list.find((p) => p.id === id)
+  switch (a) {
+    case 'cancel':
+      return dialog.close()
+    case 'help':
+      return help()
+    case 'id':
+    case 'admin':
+      return navigate(a)
+    case 'back':
+      return navigate(['register', 'login'].includes(screen) ? 'id' : 'start')
+    case 'retry':
+      return start()
+    case 'refresh':
+      return update('home', {}, '최신 상태로 불러왔어요.')
+    case 'tab':
+      tab = Number(id)
+      await update('home')
+      window.scrollTo(0, 0)
+      return
+    case 'logout':
+      return update(a)
+    case 'account':
+      return modal(
+        '내 계정',
+        '<p>' +
+          esc(session.me.name) +
+          ' · ' +
+          esc(session.me.login) +
+          '</p>' +
+          btn('change', 'PIN 변경') +
+          btn('logout', '로그아웃', 'yellow') +
+          (!event.stage ? btn('withdraw', '탈퇴하기', 'simple') : ''),
+      )
+    case 'change':
+      return modal(
+        'PIN 변경',
+        '<form data-kind="change">' + pin('현재 PIN', 'old') + pin('새 PIN') + submit('변경하기') + '</form>',
+      )
+    case 'withdraw':
+      return confirmBox(
+        '탈퇴할까요?',
+        '참여자 명단에서 사라지고 이 계정으로 로그인할 수 없어요.',
+        'withdrawNow',
+        '탈퇴하기',
+        'danger',
+      )
+    case 'withdrawNow':
+      return update('withdraw')
+    case 'delete':
+      return confirmBox(
+        '추천곡을 삭제할까요?',
+        '마감 전까지 다시 등록할 수 있어요.',
+        'deleteNow:' + id,
+        '추천 삭제',
+        'danger',
+      )
+    case 'deleteNow':
+      return update('delete', { id }, '삭제했어요.')
+    case 'play': {
+      const frame = document.createElement('iframe')
+      frame.title = 'YouTube 영상'
+      frame.allow = 'autoplay; encrypted-media; picture-in-picture'
+      frame.allowFullscreen = true
+      frame.src = 'https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1'
+      el.replaceWith(frame)
+      return
+    }
+    case 'settings':
+      return settings()
+    case 'remove':
+      return confirmBox(
+        '참여자 삭제',
+        esc(person().name) + ' 님을 명단에서 삭제할까요?',
+        'removeNow:' + id,
+        '삭제하기',
+        'danger',
+      )
+    case 'removeNow':
+      return update('remove', { id }, '삭제했어요.')
+    case 'resetPin':
+      return modal(
+        '임시 PIN 발급',
+        '<p>' +
+          esc(person().name) +
+          ' 님의 기존 로그인이 해제돼요. 임시 PIN을 직접 전달해 주세요.</p><form data-kind="resetPin" data-id="' +
+          id +
+          '">' +
+          pin('임시 PIN') +
+          submit('PIN 초기화') +
+          '</form>',
+      )
+    case 'advance':
+      return advance()
+    case 'advanceNow':
+      return update('advance', { operation: id, stage: event.stage }, '게임 단계가 바뀌었어요.')
+    case 'reset':
+      return modal(
+        '새 게임을 시작할까요?',
+        '<p>' +
+          esc(event.name) +
+          ' · ' +
+          session.list.length +
+          '명 · ' +
+          stages[event.stage] +
+          '\n기존 기록을 따로 보관하고 모든 계정을 초기화합니다. 되돌릴 수 없어요.</p><form data-kind="reset" data-id="' +
+          crypto.randomUUID() +
+          '">' +
+          field('‘초기화’를 입력해 주세요.', 'confirm', 'text', 'required autocomplete="off"') +
+          submit('보관 후 초기화', 'danger') +
+          '</form>',
+      )
+    case 'images':
+      return modal(
+        '공유 이미지',
+        '<p>전체 참여자를 한 장의 PNG로 저장해요.</p>' +
+          btn('image:recommendations', '전체 추천곡', 'yellow') +
+          btn('image:performances', '최종 연주곡', 'mint') +
+          btn('image:assignments', '마니또 배정 관계', 'primary', event.stage < 4 ? 'disabled' : '') +
+          (event.stage < 4 ? '<p class="sub">정체 공개 전에는 추천자가 익명으로 표시돼요.</p>' : ''),
+      )
+    case 'image':
+      return preview(id)
+    case 'download': {
+      const link = document.createElement('a')
+      link.download = picture.name
+      link.href = $('#preview img').src
+      link.click()
+      return
+    }
+    case 'share':
+      return navigator.share({ files: [picture] })
+  }
+}
+async function submitForm(form) {
+  const f = new FormData(form),
+    data = Object.fromEntries(f),
+    kind = form.dataset.kind
+  if (kind === 'id') {
+    login = data.login.trim()
+    const result = await api('check', { login })
+    if (!result.exists && !result.open)
+      return modal('모집이 끝났어요', '기존 아이디로만 참여할 수 있어요.' + btn('cancel', '확인'))
+    return navigate(result.exists ? 'login' : 'register')
+  }
+  if (kind === 'reset')
+    return update(
+      'reset',
+      { ...data, operation: form.dataset.id, stage: event.stage },
+      '기록을 보관하고 초기화했어요.',
+    )
+  if (kind === 'select') data.ids = f.getAll('ids')
+  if (form.dataset.id) data.id = form.dataset.id
+  if (['login', 'register'].includes(kind)) data.login = login
+  await update(
+    kind,
+    data,
+    {
+      settings: '설정을 저장했어요.',
+      save: '추천곡을 저장했어요.',
+      change: 'PIN을 변경했어요.',
+      select: '연주곡을 저장했어요.',
+      resetPin: '임시 PIN을 발급했어요.',
+    }[kind],
+  )
+}
+async function guard(fn, form) {
+  if (busy) return
+  busy = true
+  document.body.classList.add('busy')
+  const button = form?.querySelector('button:not([type])')
+  if (button) button.disabled = true
+  try {
+    await fn()
+  } catch (e) {
+    if (e.name === 'AbortError') return
+    const message = e.code ? e.message : '연결을 확인하고 다시 시도해 주세요.'
+    if (e.code === 'UNAUTHENTICATED') {
+      await start()
+      toast(message)
+    } else if (e.code === 'INVALID_STAGE') {
+      if (token) await update('home')
+      else await start()
+      toast(message)
+    } else if (!app.innerHTML)
+      app.innerHTML =
+        '<div class="card stack"><p>' + esc(message) + '</p>' + btn('retry', '다시 시도') + '</div>'
+    else {
+      const error = form?.querySelector('.error') || (dialog.open && dialog.querySelector('.error'))
+      if (error) {
+        error.textContent = message
+        error.scrollIntoView({ block: 'nearest' })
+      } else toast(message)
+    }
+  } finally {
+    if (button) button.disabled = false
+    busy = false
+    document.body.classList.remove('busy')
+  }
+}
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-action]')
+  if (el) guard(() => click(el))
+})
+document.addEventListener('submit', (e) => {
+  e.preventDefault()
+  guard(() => submitForm(e.target), e.target)
+})
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted) guard(start)
+})
+guard(start)

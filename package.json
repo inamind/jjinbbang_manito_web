@@ -1,0 +1,21 @@
+{
+  "devDependencies": {
+    "playwright-core": "^1.59.1"
+  },
+  "dependencies": {
+    "@fontsource-variable/noto-sans-kr": "^6.0.1",
+    "@fontsource/jua": "^6.0.1",
+    "google-auth-library": "^10.9.1"
+  },
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/game.test.js",
+    "check-ui": "node tests/ui.js"
+  },
+  "name": "jjinbbang-manito-web",
+  "engines": {
+    "node": ">=22"
+  },
+  "private": true
+}

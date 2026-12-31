@@ -1,0 +1,10 @@
+node_modules/
+.local/
+.env*
+*.credentials.json
+*.pem
+.codex-attachments/
+Manitto_Web_PRD*.md
+credentials*.json
+service-account*.json
+*.log
