@@ -79,6 +79,8 @@ const sticker = (name) => {
 }
 const band = '<div class="band">' + ['guitar','keys','singer','drums','bass'].map(sticker).join('') + '</div>'
 const solo = (name) => '<div class="solo">' + sticker(name) + '</div>'
+const puppy = '<span class="pup" aria-hidden="true"></span>'
+const nap = '<div class="solo naptime"><span class="pup asleep" aria-hidden="true"></span>' + sticker('letter') + '</div>'
 const withFriend = (name, label) => '<span class="with-friend">' + sticker(name) + '<span>' + label + '</span></span>'
 const chip = (text, done) => '<span class="chip ' + (done ? 'ok' : '') + '">' + text + '</span>'
 const tag = () => '<span class="tag">' + status[event.stage] + '</span>'
@@ -160,7 +162,7 @@ function landing() {
   return (
     '<section class="sheet landing"><div class="scene"><div class="row">' +
     tag() +
-    btn('help', '?', 'round help', 'aria-label="게임 방법"') +
+    btn('help', puppy + '<span class="question">?</span>', 'help', 'aria-label="게임 방법"') +
     '</div><div class="ensemble" role="img" aria-label="편지를 든 찐빵과 기타 치는 양, 아기 용">' +
     '<img class="mascot" src="bun.svg" alt="">' +
     sticker('lamb') + sticker('dragon') +
@@ -230,7 +232,7 @@ function header(admin = false) {
     round('refresh', 'refresh', '새로고침') +
     (admin
       ? btn('settings', '행사 설정', 'compact yellow') + btn('logout', '로그아웃', 'compact')
-      : round('account', 'user', '내 계정')) +
+      : btn('account', puppy, 'round profile', 'aria-label="내 계정"')) +
     '</div></header>' +
     steps()
   )
@@ -307,7 +309,7 @@ function targets() {
 }
 function received() {
   if (event.stage < 3)
-    return waiting('아직 비밀이에요', '관리자가 추천곡을 공개하면\n여기서 내게 온 곡을 확인할 수 있어요.', solo('letter'))
+    return waiting('아직 비밀이에요', '관리자가 추천곡을 공개하면\n여기서 내게 온 곡을 확인할 수 있어요.', nap)
   const songs = session.received.filter((x) => x.song),
     editable = event.stage === 3
   const same = songs.length === 2 && ['title', 'artist'].every((k) => songs[0].song[k] === songs[1].song[k])
@@ -606,7 +608,7 @@ async function click(el) {
     case 'account':
       return modal(
         '내 계정',
-        solo('wink') + '<p class="center">' +
+        '<div class="solo">' + puppy + '</div><p class="center">' +
           esc(session.me.name) +
           ' · ' +
           esc(session.me.login) +
