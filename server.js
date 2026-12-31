@@ -29,6 +29,7 @@ const types = {
   css: 'text/css',
   js: 'text/javascript',
   svg: 'image/svg+xml',
+  webp: 'image/webp',
   woff2: 'font/woff2',
 }
 const server = http.createServer(async (req, res) => {
@@ -70,7 +71,7 @@ const server = http.createServer(async (req, res) => {
   }
   const url = req.url === '/' ? '/index.html' : req.url
   let file
-  if (/^\/[a-z0-9-]+\.(html|css|js|svg)$/.test(url)) file = 'public' + url
+  if (/^\/[a-z0-9-]+\.(html|css|js|svg|webp)$/.test(url)) file = 'public' + url
   if (/^\/(jua|noto)\/(index\.css|LICENSE|files\/[\w-]+\.woff2)$/.test(url)) {
     file = url
       .replace('/jua/', 'node_modules/@fontsource/jua/')

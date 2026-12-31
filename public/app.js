@@ -58,7 +58,28 @@ const area = (label, name, val) =>
   '" rows="3" maxlength="500">' +
   esc(val) +
   '</textarea></label>'
-const mini = '<img class="mini" src="bun.svg" alt="">'
+// Transparent sticker atlas. Each entry is a 350px-wide window at [x, y, height].
+const friends = {
+  bunny: [15, 0, 384],
+  lamb: [361, 0, 384],
+  dragon: [712, 0, 384],
+  hero: [1098, 0, 384],
+  guitar: [29, 386, 345],
+  keys: [371, 386, 345],
+  bass: [726, 386, 345],
+  drums: [1072, 386, 345],
+  singer: [34, 733, 353],
+  snow: [365, 733, 353],
+  wink: [714, 733, 353],
+  letter: [1071, 733, 353],
+}
+const sticker = (name) => {
+  const [x, y, h] = friends[name]
+  return `<span aria-hidden="true" class="friend ${name}" style="--x:${x};--y:${y};--h:${h}"></span>`
+}
+const band = '<div class="band">' + ['guitar','keys','singer','drums','bass'].map(sticker).join('') + '</div>'
+const solo = (name) => '<div class="solo">' + sticker(name) + '</div>'
+const withFriend = (name, label) => '<span class="with-friend">' + sticker(name) + '<span>' + label + '</span></span>'
 const chip = (text, done) => '<span class="chip ' + (done ? 'ok' : '') + '">' + text + '</span>'
 const tag = () => '<span class="tag">' + status[event.stage] + '</span>'
 function steps() {
@@ -103,7 +124,7 @@ function confirmBox(title, info, action, label, css = 'primary') {
 function help() {
   modal(
     '찐빵 마니또 놀이법',
-    mini +
+    band +
       [
         '활동명과 네 자리 PIN으로 가입해요. 5명 이상 모이면 관리자가 게임을 시작해요.',
         '무작위로 배정된 두 친구에게 각각 한 곡씩 추천해요. 내 정체는 비밀이에요!',
@@ -140,7 +161,10 @@ function landing() {
     '<section class="sheet landing"><div class="scene"><div class="row">' +
     tag() +
     btn('help', '?', 'round help', 'aria-label="게임 방법"') +
-    '</div><img class="mascot" src="bun.svg" alt="헤드폰을 쓰고 편지를 든 찐빵"></div><div class="welcome">' +
+    '</div><div class="ensemble" role="img" aria-label="편지를 든 찐빵과 기타 치는 양, 아기 용">' +
+    '<img class="mascot" src="bun.svg" alt="">' +
+    sticker('lamb') + sticker('dragon') +
+    '</div></div><div class="welcome">' +
     title() +
     (event.date
       ? '<div class="date">' + icon('calendar') + esc(event.date.replaceAll('-', '. ')) + '</div>'
@@ -187,7 +211,7 @@ function auth() {
     round(screen === 'change' ? 'logout' : 'back', 'back', '뒤로') +
     tag() +
     '</div>' +
-    mini +
+    solo({ id: 'bunny', register: 'wink', login: 'letter', admin: 'hero', change: 'snow' }[screen]) +
     '<form data-kind="' +
     screen +
     '"><h1 class="center">' +
@@ -233,8 +257,8 @@ function song(s) {
     '</div>'
   )
 }
-const waiting = (heading, message) =>
-  '<section class="card stack center">' + mini + '<h2>' + heading + '</h2><p>' + message + '</p></section>'
+const waiting = (heading, message, art = band) =>
+  '<section class="card stack center">' + art + '<h2>' + heading + '</h2><p>' + message + '</p></section>'
 function targets() {
   if (!event.stage)
     return (
@@ -254,7 +278,7 @@ function targets() {
           '<section class="card stack" style="--i:' +
           i +
           '"><div class="row"><h2>' +
-          esc(target) +
+          withFriend(i ? 'dragon' : 'lamb', esc(target)) +
           '</h2>' +
           chip(s ? '등록 완료' : '미등록', !!s) +
           '</div>' +
@@ -283,7 +307,7 @@ function targets() {
 }
 function received() {
   if (event.stage < 3)
-    return waiting('아직 비밀이에요', '관리자가 추천곡을 공개하면\n여기서 내게 온 곡을 확인할 수 있어요.')
+    return waiting('아직 비밀이에요', '관리자가 추천곡을 공개하면\n여기서 내게 온 곡을 확인할 수 있어요.', solo('letter'))
   const songs = session.received.filter((x) => x.song),
     editable = event.stage === 3
   const same = songs.length === 2 && ['title', 'artist'].every((k) => songs[0].song[k] === songs[1].song[k])
@@ -295,9 +319,8 @@ function received() {
         ({ slot, giver, song: s }, i) =>
           '<section class="card stack" style="--i:' +
           i +
-          '"><h3>마니또 ' +
-          slot +
-          (giver ? ' · ' + esc(giver) : '') +
+          '"><h3>' +
+          withFriend(i ? 'keys' : 'singer', '마니또 ' + slot + (giver ? ' · ' + esc(giver) : '')) +
           '</h3>' +
           song(s) +
           (s && editable
@@ -320,9 +343,9 @@ function received() {
 }
 function roster() {
   return (
-    '<h2>참여 현황 · ' +
+    '<div class="roster-title"><h2>참여 현황 · ' +
     session.list.length +
-    '명</h2><div class="card stack">' +
+    '명</h2>' + band + '</div><div class="card stack">' +
     session.list
       .map(
         (p) =>
@@ -368,7 +391,8 @@ function admin() {
   const kpi = (name, value) => '<div>' + name + '<strong>' + value + '</strong></div>'
   return (
     header(true) +
-    '<div class="stack"><section class="card stack"><div class="row"><h2>관리자 현황판</h2>' +
+    '<div class="stack"><section class="card stack"><div class="row dashboard-heading"><h2>' +
+    withFriend('hero', '관리자 현황판') + '</h2>' +
     tag() +
     '</div><div class="kpis">' +
     kpi('참여자', n + '명') +
@@ -384,9 +408,9 @@ function admin() {
     '</div>' +
     (!st && n < 5 ? '<p>' + (5 - n) + '명이 더 모이면 시작할 수 있어요.</p>' : '') +
     (st < 3 ? '<p class="sub">곡 공개 후 공유 이미지를 저장할 수 있어요.</p>' : '') +
-    '</section><h2>참여자 명단 · ' +
+    '</section><h2>' + withFriend('drums', '참여자 명단 · ' +
     n +
-    '명</h2>' +
+    '명') + '</h2>' +
     (n
       ? session.list
           .map((p, i) => {
@@ -582,7 +606,7 @@ async function click(el) {
     case 'account':
       return modal(
         '내 계정',
-        '<p>' +
+        solo('wink') + '<p class="center">' +
           esc(session.me.name) +
           ' · ' +
           esc(session.me.login) +
@@ -672,7 +696,7 @@ async function click(el) {
     case 'images':
       return modal(
         '공유 이미지',
-        '<p>전체 참여자를 한 장의 PNG로 저장해요.</p>' +
+        band + '<p>전체 참여자를 한 장의 PNG로 저장해요.</p>' +
           btn('image:recommendations', '전체 추천곡', 'yellow') +
           btn('image:performances', '최종 연주곡', 'mint') +
           btn('image:assignments', '마니또 배정 관계', 'primary', event.stage < 4 ? 'disabled' : '') +
