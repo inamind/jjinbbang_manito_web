@@ -77,7 +77,7 @@ export function fresh(
   info = {
     name: '찐빵 마니또',
     date: '',
-    notice: '두 친구에게 마음을 담아 곡을 추천하고,\n나만의 마니또가 고른 곡을 만나보세요!',
+    notice: '두 친구에게 한 곡씩 추천하고,\n추천받은 곡 중 내 연주곡을 골라요!',
   },
 ) {
   return {

@@ -50,12 +50,12 @@ const pin = (label = 'PIN 4자리', name = 'pin') =>
     'password',
     'required inputmode="numeric" minlength="4" maxlength="4" pattern="[0-9]{4}" autocomplete="off"',
   )
-const area = (label, name, val) =>
+const area = (label, name, val, placeholder = '') =>
   '<label>' +
   label +
   '<textarea name="' +
   name +
-  '" rows="3" maxlength="500">' +
+  '" rows="3" maxlength="500" placeholder="' + esc(placeholder) + '">' +
   esc(val) +
   '</textarea></label>'
 // Transparent sticker atlas. Each entry is a 350px-wide window at [x, y, height].
@@ -125,13 +125,13 @@ function confirmBox(title, info, action, label, css = 'primary') {
 }
 function help() {
   modal(
-    '찐빵 마니또 놀이법',
+    '찐빵 마니또 게임 방법',
     band +
       [
-        '활동명과 네 자리 PIN으로 가입해요. 5명 이상 모이면 관리자가 게임을 시작해요.',
-        '무작위로 배정된 두 친구에게 각각 한 곡씩 추천해요. 내 정체는 비밀이에요!',
+        '일렉기타 모임 찐빵에서 쓰는 활동명으로 가입해요. 5명 이상 모이면 관리자가 게임을 시작해요.',
+        '배정된 두 멤버가 일렉기타로 연주하면 좋을 곡을 한 곡씩 추천해요. 누가 골랐는지는 비밀이에요!',
         '추천이 마감되면 수정할 수 없어요. 관리자가 곡을 공개할 때까지 기다려 주세요.',
-        '나에게 도착한 곡 중 연주하고 싶은 한 곡 또는 두 곡을 선택해요.',
+        '추천받은 곡 중 직접 기타로 연주할 곡을 골라요. 한 곡만 골라도, 두 곡 모두 골라도 돼요.',
         '마니또가 공개되면 모두의 추천과 최종 연주곡을 함께 볼 수 있어요.',
       ]
         .map((text, i) => '<div><h3>' + (i + 1) + '. ' + stages[i] + '</h3><p>' + text + '</p></div>')
@@ -168,6 +168,7 @@ function landing() {
     sticker('lamb') + sticker('dragon') +
     '</div></div><div class="welcome">' +
     title() +
+    '<div class="club">' + icon('guitar') + '일렉기타 모임 찐빵의 곡 추천 게임</div>' +
     (event.date
       ? '<div class="date">' + icon('calendar') + esc(event.date.replaceAll('-', '. ')) + '</div>'
       : '') +
@@ -298,7 +299,7 @@ function targets() {
                 'maxlength="500" placeholder="https://youtu.be/…"',
                 s?.video ? youtube(s.video) : '',
               ) +
-              area('추천 이유', 'reason', s?.reason) +
+              area('추천 이유', 'reason', s?.reason, '예) 이 곡의 기타 솔로가 잘 어울릴 것 같아요!') +
               submit(s ? '수정 저장' : '추천곡 저장') +
               (s ? btn('delete:' + id, '추천 삭제', 'simple') : '') +
               '</form>') +
