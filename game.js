@@ -20,8 +20,8 @@ const clean = (s, max, required = true) => {
 const normalize = (s) => s.normalize('NFKC').toLowerCase()
 const checkId = (id) => {
   validate(
-    typeof id === 'string' && /^[a-zA-Z0-9_-]{2,32}$/.test(id),
-    '아이디는 영문, 숫자, 밑줄, 하이픈으로 2~32자까지 입력해 주세요.',
+    typeof id === 'string' && /^[가-힣a-zA-Z0-9_-]{2,32}$/.test(id),
+    '아이디는 한글, 영문, 숫자, 밑줄, 하이픈으로 2~32자까지 입력해 주세요.',
   )
   return normalize(id)
 }
@@ -90,7 +90,7 @@ export function fresh(
   }
 }
 function profile(p) {
-  return { id: p.id, login: p.login, name: p.name }
+  return { id: p.id, login: p.login }
 }
 export function archive(db) {
   return { ...db, people: db.people.map(profile) }
@@ -98,7 +98,7 @@ export function archive(db) {
 function views(db) {
   const { game: g, people, edges, songs, picks } = db
   const event = { name: g.name, date: g.date, notice: g.notice, stage: g.stage }
-  const name = (id) => people.find((p) => p.id === id).name
+  const loginOf = (id) => people.find((p) => p.id === id).login
   const song = (e) => songs.find((s) => s.edge === e.id)
   const outgoing = (id) => edges.filter((e) => e.from === id)
   const incoming = (id) => edges.filter((e) => e.to === id).sort((a, b) => a.slot - b.slot)
@@ -107,7 +107,7 @@ function views(db) {
       const s = song(e)
       return {
         slot: e.slot,
-        giver: reveal ? name(e.from) : undefined,
+        giver: reveal ? loginOf(e.from) : undefined,
         song: s && {
           title: s.title,
           artist: s.artist,
@@ -118,9 +118,9 @@ function views(db) {
       }
     })
   }
-  const sent = (id) => outgoing(id).map((e) => ({ id: e.id, target: name(e.to), song: song(e) }))
+  const sent = (id) => outgoing(id).map((e) => ({ id: e.id, target: loginOf(e.to), song: song(e) }))
   const list = people.map((p) => ({
-    name: p.name,
+    login: p.login,
     ...(g.stage > 0 && { done: outgoing(p.id).filter(song).length === 2 }),
     ...(g.stage === 4 && { received: received(p.id, true, true) }),
   }))
@@ -129,7 +129,7 @@ function views(db) {
     participant: (p) => ({
       event,
       role: 'user',
-      me: { name: p.name, login: p.login },
+      me: { login: p.login },
       list,
       sent: sent(p.id),
       received: g.stage >= 3 ? received(p.id, g.stage === 4) : [],
@@ -147,9 +147,9 @@ function views(db) {
         event,
         type,
         rows: people.map((p) => ({
-          name: p.name,
+          login: p.login,
           ...(type === 'assignments'
-            ? { targets: outgoing(p.id).map((e) => name(e.to)) }
+            ? { targets: outgoing(p.id).map((e) => loginOf(e.to)) }
             : {
                 received: received(p.id, g.stage === 4, true).filter(
                   (x) => type !== 'performances' || x.song?.selected,
@@ -220,16 +220,9 @@ export function engine(store, { admin, pepper }) {
       if (a === 'register') {
         stage(0)
         validate(!p, '이미 사용 중인 아이디예요.', 'DUPLICATE_ID')
-        const name = clean(input.name, 30)
-        validate(
-          !people.some((x) => normalize(x.name) === normalize(name)),
-          '이미 사용 중인 활동명이에요.',
-          'DUPLICATE_NAME',
-        )
         const salt = secret(),
           user = {
             id: uuid(),
-            name,
             login: input.login,
             salt,
             verifier: verifyPin(input.pin, salt, pepper),

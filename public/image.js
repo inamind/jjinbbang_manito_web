@@ -56,7 +56,7 @@ export async function makeImage({ event, type, rows }) {
       box(45, start, 984, height, '#fffaf0')
     })
     y += 28
-    await text(row.name, 46, 84, ink, true)
+    await text(row.login, 46, 84, ink, true)
     if (row.targets) await text('→  ' + row.targets.join('  /  '), 38)
     if (!row.targets && !row.received.length) await text('미선택', 36)
     for (const r of row.received || []) {

@@ -19,7 +19,7 @@ function memory() {
 async function setup(store = memory()) {
   const api = engine(store, { admin: 'test-admin', pepper: 'test-pepper' })
   const admin = (await api('admin', { password: 'test-admin' })).token
-  const reg = (i) => api('register', { name: '친구' + i, login: 'test' + i, pin: '0001' })
+  const reg = (i) => api('register', { login: 'test' + i, pin: '0001' })
   const advance = (stage, operation = randomUUID()) => api('advance', { stage, operation }, admin)
   const people = await Promise.all(Array.from({ length: 4 }, (_, i) => reg(i)))
   await assert.rejects(advance(0), { code: 'NOT_ENOUGH_PARTICIPANTS' })
@@ -52,11 +52,8 @@ test('5~50명 무작위 배정, 중복·자기 배정 없음, 상호 추천 가�
 test('가입, 중복, PIN 잠금, 임시 PIN과 세션 폐기', async () => {
   const { api, admin, tokens } = await setup()
   const login = (pin) => api('login', { login: 'TEST0', pin })
-  await assert.rejects(api('register', { login: 'TeSt0', name: 'other', pin: '0000' }), {
+  await assert.rejects(api('register', { login: 'TeSt0', pin: '0000' }), {
     code: 'DUPLICATE_ID',
-  })
-  await assert.rejects(api('register', { login: 'oth', name: '친구0', pin: '0000' }), {
-    code: 'DUPLICATE_NAME',
   })
   for (let i = 0; i < 5; i++) await assert.rejects(login('1111'))
   await assert.rejects(login('0001'), { code: 'RATE_LIMITED' })
@@ -74,11 +71,22 @@ test('가입, 중복, PIN 잠금, 임시 PIN과 세션 폐기', async () => {
   await api('remove', { id }, admin)
   assert.equal((await api('home', {}, admin)).list.length, 3)
 })
+test('카페 아이디만 등록하고 표시하며 기존 요청의 이름은 저장하지 않음', async () => {
+  const store = memory()
+  const api = engine(store, { admin: 'test-admin', pepper: 'test-pepper' })
+  const user = await api('register', { login: '기타왕_K', pin: '0123', name: 'old' })
+  assert.deepEqual(user.me, { login: '기타왕_K' })
+  assert.deepEqual(user.list, [user.me])
+  assert.ok(!('name' in (await store.read()).people[0]))
+  assert.deepEqual((await api('login', { login: '기타왕_k', pin: '0123' })).me, user.me)
+  await assert.rejects(api('register', { login: '기타왕_k', pin: '1111' }), { code: 'DUPLICATE_ID' })
+})
 test('전체 흐름, 권한, 동시 저장, 마감, 익명, 중복 추천, PNG, 초기화', async () => {
   const { api, admin, advance, tokens, reg, store } = await setup()
   const operation = randomUUID()
   const [a, b] = await Promise.all([advance(0, operation), advance(0, operation)])
   assert.deepEqual(a, b)
+  assert.ok(a.list.every((p) => !('name' in p) && p.sent.every((r) => /^test[0-4]$/.test(r.target))))
   await assert.rejects(advance(0))
   await assert.rejects(reg(5))
   await assert.rejects(api('withdraw', {}, tokens[0]))
@@ -99,7 +107,7 @@ test('전체 흐름, 권한, 동시 저장, 마감, 익명, 중복 추천, PNG, 
   await send(edge, tokens[0])
   await api('delete', { id: edge.id }, tokens[0])
   await Promise.all(
-    a.list.flatMap((p, i) => p.sent.filter((r) => r.target !== '친구1').map((r) => send(r, tokens[i]))),
+    a.list.flatMap((p, i) => p.sent.filter((r) => r.target !== 'test1').map((r) => send(r, tokens[i]))),
   )
   await Promise.all([send(edge, tokens[0]), send(edge, tokens[0])])
   assert.equal((await home(0)).received.length, 0)
@@ -111,7 +119,7 @@ test('전체 흐름, 권한, 동시 저장, 마감, 익명, 중복 추천, PNG, 
   await advance(2)
   const received = (await home(0)).received
   assert.equal(received[0].song.title, received[1].song.title)
-  assert.ok(!JSON.stringify(received).includes('친구'))
+  assert.doesNotMatch(JSON.stringify(received), /test[0-4]/)
   assert.ok(!JSON.stringify(await images('recommendations')).includes('giver'))
   await assert.rejects(images('assignments'))
   await assert.rejects(api('image', { type: 'recommendations' }, tokens[0]))
@@ -122,12 +130,13 @@ test('전체 흐름, 권한, 동시 저장, 마감, 익명, 중복 추천, PNG, 
   await api('select', { ids: ids.slice(0, 1) }, tokens[0])
   assert.equal((await images('performances')).rows[0].received.length, 1)
   await advance(3)
-  assert.ok((await home(0)).received.every((r) => r.giver))
+  assert.ok((await home(0)).received.every((r) => /^test[0-4]$/.test(r.giver)))
   await assert.rejects(api('select', { ids }, tokens[0]))
   for (const type of ['recommendations', 'performances', 'assignments']) {
     const d = await images(type)
     assert.equal(d.rows.length, 5)
-    assert.doesNotMatch(JSON.stringify(d), /"id"|verifier|login|salt|token/)
+    assert.deepEqual(d.rows.map((r) => r.login), a.list.map((p) => p.login))
+    assert.doesNotMatch(JSON.stringify(d.rows), /"name"|"id"|verifier|salt|token/)
   }
   const reset = () => api('reset', { confirm: '초기화', stage: 4, operation: randomUUID() }, admin)
   const save = store.archive
@@ -209,6 +218,10 @@ test('모의 Sheets에서 기존 탭 보존, 수식의 문자열 저장, 보관 
   }
   const store = await sheetsStore('test', client)
   const { api, admin, advance, tokens } = await setup(store)
+  assert.ok(!values.M_Participants[0].includes('name'))
+  values.M_Participants.forEach((row, i) => row.splice(1, 0, i === 0 ? 'name' : 'old-' + i))
+  const returning = await api('login', { login: 'test0', pin: '0001' })
+  assert.deepEqual(returning.me, { login: 'test0' })
   const started = await advance(0)
   await api(
     'save',
@@ -224,6 +237,6 @@ test('모의 Sheets에서 기존 탭 보존, 수식의 문자열 저장, 보관 
   assert.equal((await store.read()).people.length, 0)
   const archives = tabs.filter((t) => t.title.startsWith('M_Archive_'))
   assert.equal(archives.length, 2)
-  for (const t of archives) assert.doesNotMatch(JSON.stringify(values[t.title]), /salt|verifier/)
+  for (const t of archives) assert.doesNotMatch(JSON.stringify(values[t.title]), /salt|verifier|old-/)
   assert.deepEqual(values['기존 탭'], [['기존 데이터']])
 })

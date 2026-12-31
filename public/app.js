@@ -128,7 +128,7 @@ function help() {
     '찐빵 마니또 게임 방법',
     band +
       [
-        '일렉기타 모임 찐빵에서 쓰는 활동명으로 가입해요. 5명 이상 모이면 관리자가 게임을 시작해요.',
+        '찐빵 카페와 동일한 아이디와 게임 전용 PIN으로 가입해요. 5명 이상 모이면 관리자가 게임을 시작해요.',
         '배정된 두 멤버가 일렉기타로 연주하면 좋을 곡을 한 곡씩 추천해요. 누가 골랐는지는 비밀이에요!',
         '추천이 마감되면 수정할 수 없어요. 관리자가 곡을 공개할 때까지 기다려 주세요.',
         '추천받은 곡 중 직접 기타로 연주할 곡을 골라요. 한 곡만 골라도, 두 곡 모두 골라도 돼요.',
@@ -190,14 +190,17 @@ function auth() {
   }[screen]
   const body = {
     id:
+      (event.stage === 0
+        ? '<p class="cafe-tip">처음 가입하시나요?\n찐빵 카페와 동일한 아이디를 입력해 주세요.</p>'
+        : '') +
       field(
         '아이디',
         'login',
         'text',
-        'required autocomplete="username" minlength="2" maxlength="32" autocapitalize="none"',
+        'required autocomplete="username" minlength="2" maxlength="32" autocapitalize="none" autocorrect="off" spellcheck="false"',
         login,
       ) +
-      '<p class="sub">영문, 숫자, 밑줄, 하이픈을 사용할 수 있어요. 처음이라면 다음 화면에서 가입해 주세요.</p>',
+      '<p class="sub">한글, 영문, 숫자, 밑줄, 하이픈을 사용해 2~32자로 입력해 주세요.</p>',
     admin:
       '<div class="admin-password"><label for="admin-password">관리자 비밀번호</label>' +
       '<div class="password-entry"><input id="admin-password" name="password" type="password" required ' +
@@ -207,12 +210,13 @@ function auth() {
         'aria-controls="admin-password" aria-label="비밀번호 보기"') +
       '</div></div>',
     register:
-      '<p>아이디 <b>' +
+      '<p class="cafe-tip">찐빵 카페와 동일한 아이디인지 확인해 주세요.</p>' +
+      '<div class="row"><p>아이디 <b>' +
       esc(login) +
       '</b></p>' +
-      field('활동명', 'name', 'text', 'required maxlength="30"') +
-      pin() +
-      '<p class="sub">활동명은 친구들에게 공개돼요. PIN은 기억해 주세요.</p>',
+      btn('back', '수정', 'simple') +
+      '</div><p class="sub">아이디는 참여자 명단과 공유 이미지에 표시돼요.</p>' +
+      pin('게임 전용 PIN 4자리'),
     login: '<p>아이디 <b>' + esc(login) + '</b></p>' + pin(),
     change: '<p>임시 PIN을 새 PIN으로 변경해 주세요.</p>' + pin('임시 PIN', 'old') + pin('새 PIN'),
   }[screen]
@@ -360,7 +364,7 @@ function roster() {
       .map(
         (p) =>
           '<div class="row"><b>' +
-          esc(p.name) +
+          esc(p.login) +
           '</b>' +
           (event.stage ? chip(p.done ? '추천 완료' : '추천 중', p.done) : '') +
           '</div>' +
@@ -429,10 +433,8 @@ function admin() {
               '<details class="card" style="--i:' +
               Math.min(i + 1, 6) +
               '"><summary><span>' +
-              esc(p.name) +
-              '<br><small>' +
               esc(p.login) +
-              '</small></span>' +
+              '</span>' +
               (st
                 ? p.sent
                     .map(
@@ -561,7 +563,7 @@ function operationId() {
 function advance() {
   const st = event.stage,
     { n, missing, unpicked, left } = stats()
-  const names = (list) => list.map((p) => esc(p.name)).join(', ')
+  const names = (list) => list.map((p) => esc(p.login)).join(', ')
   const msg = [
     n + '명의 마니또를 배정해요. 시작하면 가입, 탈퇴, 삭제 및 재배정이 불가능해요.',
     '미등록 ' +
@@ -637,8 +639,6 @@ async function click(el) {
       return modal(
         '내 계정',
         '<div class="solo">' + puppy + '</div><p class="center">' +
-          esc(session.me.name) +
-          ' · ' +
           esc(session.me.login) +
           '</p>' +
           btn('change', 'PIN 변경') +
@@ -684,7 +684,7 @@ async function click(el) {
     case 'remove':
       return confirmBox(
         '참여자 삭제',
-        esc(person().name) + ' 님을 명단에서 삭제할까요?',
+        esc(person().login) + ' 님을 명단에서 삭제할까요?',
         'removeNow:' + id,
         '삭제하기',
         'danger',
@@ -695,7 +695,7 @@ async function click(el) {
       return modal(
         '임시 PIN 발급',
         '<p>' +
-          esc(person().name) +
+          esc(person().login) +
           ' 님의 기존 로그인이 해제돼요. 임시 PIN을 직접 전달해 주세요.</p><form data-kind="resetPin" data-id="' +
           id +
           '">' +

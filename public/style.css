@@ -482,6 +482,22 @@ form {
 }
 .solo {gap: 12px}
 .auth .solo {margin-block: 1px 12px}
+.cafe-tip {
+  padding: 10px 12px;
+  background: #ffedb7;
+  border: 2px solid var(--ink);
+  border-radius: 15px;
+  font-size: .96rem;
+  font-weight: 700;
+  text-align: center;
+  text-wrap: balance;
+}
+form[data-kind='register'] .row button {flex-shrink: 0}
+form[data-kind='register'] .row + .sub {margin-top: -12px}
+@media (max-height: 720px) {
+  .auth:has(.cafe-tip) .solo .friend {width: 76px}
+  .auth:has(.cafe-tip) form {gap: 12px}
+}
 .solo .friend {width: clamp(96px,30vw,125px); animation: float 3s ease-in-out infinite}
 .solo:before, .solo:after {
   content: '♪';

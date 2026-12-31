@@ -30,7 +30,7 @@ export async function localStore(dir) {
 
 const tables = {
   game: ['M_Games', 'id name date notice stage created'],
-  people: ['M_Participants', 'id name login salt verifier version change'],
+  people: ['M_Participants', 'id login salt verifier version change'],
   edges: ['M_Assignments', 'id from to slot'],
   songs: ['M_Recommendations', 'id edge title artist reason video'],
   picks: ['M_Selections', 'person song'],
@@ -116,8 +116,11 @@ export async function sheetsStore(
     const data = {}
     schema.forEach(({ key, cols }, i) => {
       const [header, ...rows] = valueRanges[i].values
-      if (JSON.stringify(header) !== JSON.stringify(cols)) throw Error('Schema mismatch')
-      const list = rows.map((row) => Object.fromEntries(cols.map((col, j) => [col, row[j] ?? ''])))
+      // Older participant sheets have an extra column before login. Map by header
+      // so the ID and PIN verifier stay aligned until the next participant write.
+      const legacy = key === 'people' && JSON.stringify(header) === JSON.stringify(['id', 'name', ...cols.slice(1)])
+      if (!legacy && JSON.stringify(header) !== JSON.stringify(cols)) throw Error('Schema mismatch')
+      const list = rows.map((row) => Object.fromEntries(cols.map((col) => [col, row[header.indexOf(col)] ?? ''])))
       if (key === 'game' && (list.length !== 1 || !list[0].id || !Number.isInteger(list[0].stage)))
         throw Error('Invalid game')
       data[key] = key === 'game' ? list[0] : list
@@ -150,7 +153,7 @@ export async function sheetsStore(
     for (let i = 2; active.some((t) => t.title === name); i++) name = baseName + '_' + i
     const rows = schema.flatMap((s) => [
       [s.title],
-      ...rowsFor(data, s.key === 'people' ? { ...s, cols: ['id', 'name', 'login'] } : s),
+      ...rowsFor(data, s.key === 'people' ? { ...s, cols: ['id', 'login'] } : s),
     ])
     const sid = nextId(active)
     await batch([add(name, sid, rows.length), update(sid, rows)])
