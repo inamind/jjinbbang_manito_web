@@ -198,7 +198,14 @@ function auth() {
         login,
       ) +
       '<p class="sub">영문, 숫자, 밑줄, 하이픈을 사용할 수 있어요. 처음이라면 다음 화면에서 가입해 주세요.</p>',
-    admin: field('관리자 암호', 'password', 'password', 'required autocomplete="current-password"'),
+    admin:
+      '<div class="admin-password"><label for="admin-password">관리자 비밀번호</label>' +
+      '<div class="password-entry"><input id="admin-password" name="password" type="password" required ' +
+      'autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" ' +
+      'enterkeyhint="go" placeholder="비밀번호를 입력하세요">' +
+      btn('togglePassword', icon('eye') + '보기', 'password-toggle',
+        'aria-controls="admin-password" aria-label="비밀번호 보기"') +
+      '</div></div>',
     register:
       '<p>아이디 <b>' +
       esc(login) +
@@ -488,7 +495,8 @@ function navigate(s) {
   screen = s
   render()
   window.scrollTo(0, 0)
-  app.focus({ preventScroll: true })
+  if (s === 'admin') $('#admin-password').focus()
+  else app.focus({ preventScroll: true })
 }
 async function api(action, data = {}) {
   const r = await fetch('/api', {
@@ -603,6 +611,15 @@ async function click(el) {
     case 'id':
     case 'admin':
       return navigate(a)
+    case 'togglePassword': {
+      const input = $('#admin-password')
+      const show = input.type === 'password'
+      const label = show ? '숨기기' : '보기'
+      input.type = show ? 'text' : 'password'
+      el.innerHTML = icon(show ? 'eyeOff' : 'eye') + label
+      el.setAttribute('aria-label', '비밀번호 ' + label)
+      return
+    }
     case 'back':
       return navigate(['register', 'login'].includes(screen) ? 'id' : 'start')
     case 'retry':

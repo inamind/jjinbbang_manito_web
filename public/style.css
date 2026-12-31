@@ -534,6 +534,45 @@ input[type='password'][inputmode='numeric'] {
   text-align: center;
   font-size: 1.45rem;
 }
+.admin-password {
+  display: grid;
+  gap: 7px;
+}
+.password-entry {
+  display: flex;
+  align-items: center;
+  border: var(--line);
+  border-radius: 14px;
+  background: #fffef7;
+  padding: 4px;
+}
+.password-entry:focus-within {
+  outline: 3px solid #006c64;
+  outline-offset: 2px;
+}
+.password-entry input {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  border: none;
+  padding-inline: 8px;
+  background: transparent;
+}
+.password-entry input:focus-visible {
+  outline: none;
+}
+.password-entry input::-ms-reveal {display: none}
+.password-toggle {
+  min-height: 44px;
+  min-width: 79px;
+  padding: 7px;
+  gap: 5px;
+  background: #ffedb7;
+  box-shadow: none;
+  border-radius: 10px;
+  border: 0;
+  font-size: 1.05rem;
+}
 textarea {
   resize: vertical;
 }
