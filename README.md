@@ -26,7 +26,15 @@ npm start
 2. 터미널에 표시되는 두 주소 중 `http://100.`으로 시작하는 주소를 휴대폰 브라우저에서 엽니다.
 3. 접속하는 동안 PC와 게임 서버를 켜 두세요. Tailscale 기기 목록을 바꿨다면 서버를 다시 시작하세요.
 
-이 모드는 서버 시작 시 확인한 같은 계정의 Android 및 iOS 기기 주소에만 휴대폰 접속을 허용합니다. PC와 휴대폰은 같은 게임을 사용합니다. 모임원에게 별도의 앱 설치 없이 링크를 공유하려면 운영 서버를 HTTPS로 배포하세요.
+이 모드는 서버 시작 시 확인한 같은 계정의 Android 및 iOS 기기 주소에만 휴대폰 접속을 허용합니다. PC와 휴대폰은 같은 게임을 사용합니다.
+
+## GitHub Pages와 클라우드 서버로 배포
+
+GitHub Pages는 참여 화면을, Render의 Node.js 서비스는 게임 API와 관리자 화면을 제공합니다. 게임 데이터는 비공개 Google 시트에 저장합니다. 무료 Render 인스턴스는 한동안 접속이 없으면 절전하므로 첫 접속에 시간이 걸릴 수 있습니다.
+
+1. 아래 Google 시트 설정을 마치고 Render에서 `render.yaml` Blueprint를 연결합니다. 서버 실행 계정 JSON은 Render의 `GOOGLE_CREDENTIALS_JSON` 비밀 환경 변수로 입력합니다. 기존 참가자를 이전할 때는 기존 PIN pepper도 유지해야 합니다.
+2. 서비스가 시작되면 GitHub 저장소의 Actions 변수 `PAGES_API`에 Render HTTPS 주소 뒤에 `/api`를 붙여 등록합니다. GitHub Pages의 배포 소스를 GitHub Actions로 설정하고 Pages 워크플로를 실행합니다.
+3. 참여자는 GitHub Pages 주소를, 관리자는 Render 서비스 주소를 이용합니다. 모집 중에는 링크를 아는 사람이 가입할 수 있으며 다른 참여자의 카페 아이디를 볼 수 있습니다.
 
 ## 행사 진행 순서
 

@@ -15,6 +15,7 @@ const server = spawn(process.execPath, ['server.js'], {
     NODE_ENV: 'test',
     TEST_DATA_DIR: dir,
     PORT: '4199',
+    PAGES_ORIGIN: 'https://players.example',
     HOST: '127.0.0.1',
     PUBLIC_ORIGIN: '',
     SHEET_ID: '',
@@ -66,6 +67,39 @@ try {
     assert.ok(!result.error, result.message)
     return result.data
   }
+  const playerApi = async (action, data = {}, token = '', origin = 'https://players.example') => {
+    const response = await p.request.post(base + '/api', {
+      headers: { Origin: origin, Authorization: 'Bearer ' + token },
+      data: { action, data },
+    })
+    return response.status() === 403 ? { error: 'WRONG_ORIGIN' } : response.json()
+  }
+  assert.equal((await playerApi('public')).data.participantsOnly, true)
+  assert.equal((await playerApi('public', {}, '', 'https://other.example')).error, 'WRONG_ORIGIN')
+  const preflight = await p.request.fetch(base + '/api', {
+    method: 'OPTIONS',
+    headers: { Origin: 'https://players.example', 'Access-Control-Request-Method': 'POST' },
+  })
+  assert.equal(preflight.status(), 204)
+  assert.equal(preflight.headers()['access-control-allow-origin'], 'https://players.example')
+  assert.equal((await playerApi('admin', { password })).error, 'FORBIDDEN')
+  const privateSession = await post('admin', { password })
+  for (const action of ['home', 'settings', 'advance', 'reset', 'image']) {
+    assert.equal((await playerApi(action, {}, privateSession.token)).error, 'FORBIDDEN')
+  }
+  await post('logout', {}, privateSession.token)
+  await p.route('https://players.example/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    const response = await route.fetch({ url: base + path })
+    if (path === '/api') {
+      assert.equal(response.headers()['access-control-allow-origin'], 'https://players.example')
+    }
+    await route.fulfill({ response })
+  })
+  await p.goto('https://players.example/')
+  await wait('.landing')
+  assert.equal(await p.locator('[data-action="admin"]').count(), 0)
+  await snap('public-landing')
   await p.goto(base)
   await wait('.landing')
   await p.evaluate(async () => {
@@ -118,8 +152,11 @@ try {
   await action('tab:0')
   await wait('.band')
   let members = []
-  for (let i = 1; i <= 4; i++)
-    members.push(await post('register', { login: 'friend' + i, pin: '0001' }))
+  for (let i = 1; i <= 4; i++) {
+    const registration = await playerApi('register', { login: 'friend' + i, pin: '0001' })
+    assert.equal(registration.data.role, 'user')
+    members.push(registration.data)
+  }
   const a = await browser.newPage({ viewport: { width: 1250, height: 880 }, reducedMotion: 'reduce' })
   a.on('pageerror', (e) => errors.push(e.message))
   const user = p

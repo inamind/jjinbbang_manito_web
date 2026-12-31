@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: jjinbbang-manito-api
+    runtime: node
+    plan: free
+    branch: main
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: PAGES_ORIGIN
+        value: https://inamind.github.io
+      - key: SHEET_ID
+        sync: false
+      - key: GOOGLE_CREDENTIALS_JSON
+        sync: false
+      - key: PIN_PEPPER
+        sync: false
+      - key: ADMIN_PASSWORD
+        generateValue: true

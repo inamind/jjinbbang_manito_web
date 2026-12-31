@@ -7,7 +7,10 @@ import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { isIPv4 } from 'node:net'
 process.chdir(fileURLToPath(new URL('.', import.meta.url)))
-const { SHEET_ID, ADMIN_PASSWORD, PIN_PEPPER, PORT = 4173, HOST = '127.0.0.1', PUBLIC_ORIGIN } = process.env
+const {
+  SHEET_ID, ADMIN_PASSWORD, PIN_PEPPER, PORT = 4173, HOST = '127.0.0.1',
+  PUBLIC_ORIGIN = process.env.RENDER_EXTERNAL_URL, PAGES_ORIGIN,
+} = process.env
 const dir = process.env.NODE_ENV === 'test' ? process.env.TEST_DATA_DIR : '.local'
 // Optional private preview. Keep the normal listener on loopback and share
 // its game engine and sessions with a second listener on the VPN only.
@@ -27,6 +30,9 @@ function mobilePreview() {
   return { address, allowed }
 }
 const mobile = mobilePreview()
+if (PAGES_ORIGIN && (new URL(PAGES_ORIGIN).origin !== PAGES_ORIGIN || !PAGES_ORIGIN.startsWith('https://')))
+  throw Error('Set PAGES_ORIGIN to an exact HTTPS origin')
+if (process.env.RENDER === 'true' && !SHEET_ID) throw Error('Configure the Google Sheets store before deploy')
 let auth = { admin: ADMIN_PASSWORD, pepper: PIN_PEPPER }
 if (!SHEET_ID) {
   if (HOST !== '127.0.0.1') throw Error('Local games must use loopback')
@@ -66,10 +72,21 @@ async function handleRequest(req, res) {
     if (!hosts.includes(req.headers.host) || (vpn && !mobile.allowed.has(req.socket.remoteAddress)))
       return res.writeHead(403).end()
   }
+  const fromPages = Boolean(PAGES_ORIGIN && req.headers.origin === PAGES_ORIGIN)
+  if (req.url === '/api' && fromPages) {
+    res.setHeader('Vary', 'Origin')
+    res.setHeader('Access-Control-Allow-Origin', PAGES_ORIGIN)
+    if (req.method === 'OPTIONS') {
+      res.setHeader('Access-Control-Allow-Methods', 'POST')
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type')
+      res.setHeader('Access-Control-Max-Age', '600')
+      return res.writeHead(204).end()
+    }
+  }
   if (req.url === '/api' && req.method === 'POST') {
     res.setHeader('Content-Type', 'application/json')
     if (
-      req.headers.origin !== (PUBLIC_ORIGIN || 'http://' + req.headers.host) ||
+      (!fromPages && req.headers.origin !== (PUBLIC_ORIGIN || 'http://' + req.headers.host)) ||
       req.headers['content-type'] !== 'application/json'
     )
       return res.writeHead(403).end()
@@ -81,7 +98,8 @@ async function handleRequest(req, res) {
         if (body.length > 8192) return res.writeHead(413).end()
       }
       const { action, data } = JSON.parse(body)
-      const out = await run(action, data, req.headers.authorization?.slice(7), req.socket.remoteAddress)
+      const source = fromPages ? 'pages-proxy' : req.socket.remoteAddress
+      const out = await run(action, data, req.headers.authorization?.slice(7), source, fromPages)
       return res.end(JSON.stringify({ data: out }))
     } catch (e) {
       if (!e.client) console.error('API failure', e.code || e.name)

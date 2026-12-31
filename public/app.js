@@ -161,7 +161,7 @@ function title() {
 function landing() {
   return (
     '<section class="sheet landing"><div class="scene"><div class="row">' +
-    tag() +
+    (event.pending ? '<span class="tag">공개 준비 중</span>' : tag()) +
     btn('help', puppy + '<span class="question">?</span>', 'help', 'aria-label="게임 방법"') +
     '</div><div class="ensemble" role="img" aria-label="편지를 든 찐빵과 기타 치는 양, 아기 용">' +
     '<img class="mascot" src="bun.svg" alt="">' +
@@ -175,8 +175,8 @@ function landing() {
     '<p class="notice">' +
     esc(event.notice) +
     '</p><div class="actions">' +
-    btn('id', icon('person') + '참여자로 시작하기' + icon('arrow'), 'primary') +
-    btn('admin', icon('lock') + '관리자 로그인') +
+    (event.pending ? '' : btn('id', icon('person') + '참여자로 시작하기' + icon('arrow'), 'primary')) +
+    (event.participantsOnly ? '' : btn('admin', icon('lock') + '관리자 로그인')) +
     '</div></div></section>'
   )
 }
@@ -501,7 +501,8 @@ function navigate(s) {
   else app.focus({ preventScroll: true })
 }
 async function api(action, data = {}) {
-  const r = await fetch('/api', {
+  const endpoint = $('meta[name="game-api"]')?.content || '/api'
+  const r = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
     body: JSON.stringify({ action, data }),
@@ -519,7 +520,16 @@ async function start() {
   tab = 0
   app.innerHTML = ''
   dialog.close()
-  event = await api('public')
+  if ($('meta[name="game-api"]')?.content === '') {
+    event = {
+      name: '찐빵 마니또',
+      notice: '서버 연결이 완료되면 이 주소에서 참여할 수 있어요.',
+      pending: true,
+      participantsOnly: true,
+    }
+  } else {
+    event = await api('public')
+  }
   navigate('start')
 }
 async function update(action, data = {}, msg = '') {

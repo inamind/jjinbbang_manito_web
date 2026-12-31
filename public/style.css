@@ -420,6 +420,9 @@ html {
   font-weight: 650;
   color: #55403b;
 }
+.actions:empty {
+  display: none;
+}
 .landing .date {
   display: inline-flex;
   align-items: center;
@@ -442,7 +445,7 @@ html {
   min-height: 64px;
   font-size: 1.58rem;
 }
-.actions button:last-child {
+.actions button[data-action='admin'] {
   background: #fff1cf;
 }
 .actions button svg:last-child:not(:first-child) {

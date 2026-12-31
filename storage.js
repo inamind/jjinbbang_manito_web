@@ -59,6 +59,9 @@ function update(sheetId, rows) {
 export async function sheetsStore(
   id,
   client = new GoogleAuth({
+    credentials: process.env.GOOGLE_CREDENTIALS_JSON
+      ? JSON.parse(process.env.GOOGLE_CREDENTIALS_JSON)
+      : undefined,
     scopes: [
       'https://www.googleapis.com/auth/spreadsheets',
       'https://www.googleapis.com/auth/drive.metadata.readonly',

@@ -180,12 +180,15 @@ export function engine(store, { admin, pepper }) {
     sessions.set(hash(token), { game: game.id, uid: p?.id, version: p?.version, created: now, last: now })
     return token
   }
-  async function request(a, input, token, ip) {
+  async function request(a, input, token, ip, participantsOnly) {
     const now = Date.now()
     for (const [k, v] of sessions)
       if (now - v.last >= 1800000 || now - v.created >= 7200000) sessions.delete(k)
     const key = hash(token || ''),
       session = sessions.get(key)
+    if (participantsOnly) {
+      validate(a !== 'admin' && (!session || session.uid), '참여자 전용 주소입니다.', 'FORBIDDEN')
+    }
     if (['check', 'register', 'login', 'admin'].includes(a)) rate('source:' + ip, 240)
     const db = await store.read()
     const { game: g, people, edges, songs } = db
@@ -203,7 +206,7 @@ export function engine(store, { admin, pepper }) {
           : views(db).admin()),
       token,
     })
-    if (a === 'public') return view.event
+    if (a === 'public') return participantsOnly ? { ...view.event, participantsOnly: true } : view.event
     if (a === 'admin') {
       rate('admin')
       validate(
@@ -376,8 +379,8 @@ export function engine(store, { admin, pepper }) {
     await commit(me.id)
     return views(db).participant(me)
   }
-  return (action, input = {}, token = '', ip = 'local') => {
-    const result = tail.then(() => request(action, input, token, ip))
+  return (action, input = {}, token = '', ip = 'local', participantsOnly = false) => {
+    const result = tail.then(() => request(action, input, token, ip, participantsOnly))
     tail = result.catch(() => {})
     return result
   }
