@@ -10,6 +10,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
+    "mobile": "node server.js --mobile",
     "test": "node --test tests/game.test.js",
     "check-ui": "node tests/ui.js"
   },

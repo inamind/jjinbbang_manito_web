@@ -4,9 +4,29 @@ import { randomBytes } from 'node:crypto'
 import { engine } from './game.js'
 import { localStore, sheetsStore } from './storage.js'
 import { fileURLToPath } from 'node:url'
+import { execFileSync } from 'node:child_process'
+import { isIPv4 } from 'node:net'
 process.chdir(fileURLToPath(new URL('.', import.meta.url)))
 const { SHEET_ID, ADMIN_PASSWORD, PIN_PEPPER, PORT = 4173, HOST = '127.0.0.1', PUBLIC_ORIGIN } = process.env
 const dir = process.env.NODE_ENV === 'test' ? process.env.TEST_DATA_DIR : '.local'
+// Optional private preview. Keep the normal listener on loopback and share
+// its game engine and sessions with a second listener on the VPN only.
+function mobilePreview() {
+  if (!process.argv.includes('--mobile')) return
+  if (SHEET_ID || PUBLIC_ORIGIN) throw Error('Mobile preview is for local games only')
+  const status = JSON.parse(execFileSync('tailscale', ['status', '--json'], { encoding: 'utf8' }))
+  const address = status.Self?.TailscaleIPs?.find(isIPv4)
+  if (status.BackendState !== 'Running' || !status.Self.UserID || !address)
+    throw Error('Start Tailscale before mobile preview')
+  const allowed = new Set([address])
+  for (const peer of Object.values(status.Peer || {})) {
+    if (peer.UserID !== status.Self.UserID || !['android', 'ios'].includes(peer.OS?.toLowerCase())) continue
+    for (const ip of peer.TailscaleIPs.filter(isIPv4)) allowed.add(ip)
+  }
+  if (allowed.size === 1) throw Error('No mobile devices on this Tailscale account')
+  return { address, allowed }
+}
+const mobile = mobilePreview()
 let auth = { admin: ADMIN_PASSWORD, pepper: PIN_PEPPER }
 if (!SHEET_ID) {
   if (HOST !== '127.0.0.1') throw Error('Local games must use loopback')
@@ -32,7 +52,7 @@ const types = {
   webp: 'image/webp',
   woff2: 'font/woff2',
 }
-const server = http.createServer(async (req, res) => {
+async function handleRequest(req, res) {
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
   res.setHeader('Cache-Control', 'no-store')
@@ -40,8 +60,12 @@ const server = http.createServer(async (req, res) => {
     'Content-Security-Policy',
     "default-src 'self'; frame-src https://www.youtube-nocookie.com; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
   )
-  if (!SHEET_ID && !['127.0.0.1:' + PORT, 'localhost:' + PORT].includes(req.headers.host))
-    return res.writeHead(403).end()
+  if (!SHEET_ID) {
+    const vpn = mobile && req.socket.localAddress === mobile.address
+    const hosts = vpn ? [mobile.address + ':' + PORT] : ['127.0.0.1:' + PORT, 'localhost:' + PORT]
+    if (!hosts.includes(req.headers.host) || (vpn && !mobile.allowed.has(req.socket.remoteAddress)))
+      return res.writeHead(403).end()
+  }
   if (req.url === '/api' && req.method === 'POST') {
     res.setHeader('Content-Type', 'application/json')
     if (
@@ -86,5 +110,9 @@ const server = http.createServer(async (req, res) => {
   } catch {
     res.writeHead(404).end()
   }
-})
-server.listen(Number(PORT), HOST, () => console.log('http://' + HOST + ':' + PORT))
+}
+function listen(address) {
+  http.createServer(handleRequest).listen(Number(PORT), address, () => console.log('http://' + address + ':' + PORT))
+}
+listen(HOST)
+if (mobile) listen(mobile.address)

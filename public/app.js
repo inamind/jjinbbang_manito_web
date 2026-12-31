@@ -540,6 +540,16 @@ function settings() {
       btn('reset', '기록 보관 후 새 게임', 'danger'),
   )
 }
+// Some mobile browsers expose randomUUID only on secure origins.
+function operationId() {
+  if (crypto.randomUUID) return crypto.randomUUID()
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 15) | 64
+  bytes[8] = (bytes[8] & 63) | 128
+  return Array.from(bytes, (byte, i) =>
+    ([4, 6, 8, 10].includes(i) ? '-' : '') + byte.toString(16).padStart(2, '0'),
+  ).join('')
+}
 function advance() {
   const st = event.stage,
     { n, missing, unpicked, left } = stats()
@@ -562,7 +572,7 @@ function advance() {
       names(unpicked) +
       '\n전체 배정과 추천곡을 공개하고 선택을 확정해요. 미선택 상태도 그대로 확정돼요.',
   ]
-  confirmBox(next[st], msg[st] + '\n되돌릴 수 없어요.', 'advanceNow:' + crypto.randomUUID(), next[st])
+  confirmBox(next[st], msg[st] + '\n되돌릴 수 없어요.', 'advanceNow:' + operationId(), next[st])
 }
 async function preview(type) {
   const data = await api('image', { type })
@@ -690,7 +700,7 @@ async function click(el) {
           '명 · ' +
           stages[event.stage] +
           '\n기존 기록을 따로 보관하고 모든 계정을 초기화합니다. 되돌릴 수 없어요.</p><form data-kind="reset" data-id="' +
-          crypto.randomUUID() +
+          operationId() +
           '">' +
           field('‘초기화’를 입력해 주세요.', 'confirm', 'text', 'required autocomplete="off"') +
           submit('보관 후 초기화', 'danger') +

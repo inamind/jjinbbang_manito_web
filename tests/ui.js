@@ -114,6 +114,7 @@ try {
   a.on('pageerror', (e) => errors.push(e.message))
   const user = p
   p = a
+  await p.addInitScript(() => Object.defineProperty(crypto, 'randomUUID', { value: undefined }))
   await p.goto(base)
   await wait('.landing')
   await snap('desktop')
