@@ -132,6 +132,15 @@ test('전체 흐름, 권한, 동시 저장, 마감, 익명, 중복 추천, PNG, 
   await advance(3)
   assert.ok((await home(0)).received.every((r) => /^test[0-4]$/.test(r.giver)))
   await assert.rejects(api('select', { ids }, tokens[0]))
+  const assignments = (await images('assignments')).rows
+  for (const recipient of assignments) {
+    const receivedFrom = a.list.filter((p) => p.sent.some((edge) => edge.target === recipient.login))
+    assert.deepEqual(recipient.recommenders.map((p) => p.slot), [1, 2])
+    assert.deepEqual(
+      recipient.recommenders.map((p) => p.login).sort(),
+      receivedFrom.map((p) => p.login).sort(),
+    )
+  }
   for (const type of ['recommendations', 'performances', 'assignments']) {
     const d = await images(type)
     assert.equal(d.rows.length, 5)

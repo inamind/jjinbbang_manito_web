@@ -9,14 +9,16 @@ export async function makeImage({ event, type, rows }) {
   const ink = '#31211f'
   let y = 0
   const draw = []
-  function box(x, top, w, h, bg) {
+  function box(x, top, w, h, bg, outline = true) {
     ctx.beginPath()
     ctx.roundRect(x, top, w, h, 32)
     ctx.fillStyle = bg
     ctx.fill()
-    ctx.lineWidth = 5
-    ctx.strokeStyle = ink
-    ctx.stroke()
+    if (outline) {
+      ctx.lineWidth = 5
+      ctx.strokeStyle = ink
+      ctx.stroke()
+    }
   }
   async function text(str, size, x = 80, color = ink, heading = false) {
     const font = (heading ? '400 ' : '600 ') + size + 'px ' + (heading ? 'Jua' : '"Noto Sans KR Variable"')
@@ -47,6 +49,7 @@ export async function makeImage({ event, type, rows }) {
   y = 55
   await text(event.name, 62, 65, ink, true)
   await text(titles[type] + (event.date ? '  ·  ' + event.date : ''), 40, 65, '#822f44', true)
+  if (type === 'assignments') await text('곡을 받는 사람별로 추천해 준 마니또를 정리했어요.', 29, 65, '#73534a')
   y += 34
   for (const row of rows) {
     const start = y
@@ -56,9 +59,28 @@ export async function makeImage({ event, type, rows }) {
       box(45, start, 984, height, '#fffaf0')
     })
     y += 28
+    if (type === 'assignments') await text('마니또 대상', 31, 84, '#932f49', true)
     await text(row.login, 46, 84, ink, true)
-    if (row.targets) await text('→  ' + row.targets.join('  /  '), 38)
-    if (!row.targets && !row.received.length) await text('미선택', 36)
+    if (type === 'assignments') {
+      y += 12
+      const panelTop = y
+      let panelHeight
+      draw.push(() => box(78, panelTop, 918, panelHeight, '#dcf1e7', false))
+      y += 17
+      await text('이 대상에게 곡을 추천한 사람', 29, 104, '#34584b')
+      y += 4
+      // Keep exports usable while a previously deployed server is still handling requests.
+      const recommenders = row.recommenders ??
+        rows.filter((giver) => giver.targets?.includes(row.login)).map((giver) => ({ login: giver.login }))
+      for (const { slot, login } of recommenders) {
+        const label = slot ? '마니또 ' + slot : '마니또'
+        await text(label + '  ·  ' + login, 38, 104, ink, true)
+      }
+      y += 17
+      panelHeight = y - panelTop
+    } else if (!row.received.length) {
+      await text('미선택', 36)
+    }
     for (const r of row.received || []) {
       y += 14
       const s = r.song

@@ -739,7 +739,7 @@ async function click(el) {
         band + '<p>전체 참여자를 한 장의 PNG로 저장해요.</p>' +
           btn('image:recommendations', '전체 추천곡', 'yellow') +
           btn('image:performances', '최종 연주곡', 'mint') +
-          btn('image:assignments', '마니또 배정 관계', 'primary', event.stage < 4 ? 'disabled' : '') +
+          btn('image:assignments', '마니또 배정 관계 · 대상별', 'primary', event.stage < 4 ? 'disabled' : '') +
           (event.stage < 4 ? '<p class="sub">정체 공개 전에는 추천자가 익명으로 표시돼요.</p>' : ''),
       )
     case 'image':

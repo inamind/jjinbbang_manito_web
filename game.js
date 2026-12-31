@@ -149,7 +149,10 @@ function views(db) {
         rows: people.map((p) => ({
           login: p.login,
           ...(type === 'assignments'
-            ? { targets: outgoing(p.id).map((e) => loginOf(e.to)) }
+            ? {
+                targets: outgoing(p.id).map((e) => loginOf(e.to)),
+                recommenders: incoming(p.id).map((e) => ({ slot: e.slot, login: loginOf(e.from) })),
+              }
             : {
                 received: received(p.id, g.stage === 4, true).filter(
                   (x) => type !== 'performances' || x.song?.selected,
