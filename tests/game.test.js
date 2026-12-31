@@ -81,6 +81,18 @@ test('카페 아이디만 등록하고 표시하며 기존 요청의 이름은 �
   assert.deepEqual((await api('login', { login: '기타왕_k', pin: '0123' })).me, user.me)
   await assert.rejects(api('register', { login: '기타왕_k', pin: '1111' }), { code: 'DUPLICATE_ID' })
 })
+test('기존 기본 안내를 갱신하고 직접 작성한 안내는 유지', async () => {
+  const store = memory()
+  const api = engine(store, { admin: 'test-admin', pepper: 'test-pepper' })
+  const db = await store.read()
+  const current = db.game.notice
+  db.game.notice = '두 친구에게 한 곡씩 추천하고,\n추천받은 곡 중 내 연주곡을 골라요!'
+  await store.write(db)
+  assert.equal((await api('public')).notice, current)
+  db.game.notice = '직접 작성한 안내'
+  await store.write(db)
+  assert.equal((await api('public')).notice, db.game.notice)
+})
 test('전체 흐름, 권한, 동시 저장, 마감, 익명, 중복 추천, PNG, 초기화', async () => {
   const { api, admin, advance, tokens, reg, store } = await setup()
   const operation = randomUUID()
@@ -110,17 +122,27 @@ test('전체 흐름, 권한, 동시 저장, 마감, 익명, 중복 추천, PNG, 
     a.list.flatMap((p, i) => p.sent.filter((r) => r.target !== 'test1').map((r) => send(r, tokens[i]))),
   )
   await Promise.all([send(edge, tokens[0]), send(edge, tokens[0])])
-  assert.equal((await home(0)).received.length, 0)
+  const pending = await home(0)
+  assert.equal(pending.received.length, 0)
+  assert.deepEqual(pending.list, a.list.map(({ login }) => ({ login })))
   await advance(1)
   await assert.rejects(send(edge, tokens[0]))
   await assert.rejects(api('delete', { id: edge.id }, tokens[0]))
   await assert.rejects(images('recommendations'))
   assert.equal((await home(0)).received.length, 0)
+  assert.deepEqual((await home(0)).list, pending.list)
   await advance(2)
   const received = (await home(0)).received
   assert.equal(received[0].song.title, received[1].song.title)
   assert.doesNotMatch(JSON.stringify(received), /test[0-4]/)
-  assert.ok(!JSON.stringify(await images('recommendations')).includes('giver'))
+  assert.doesNotMatch(JSON.stringify(received), /"(?:giver|reason|video|edge)"/)
+  const shared = (await home(1)).list
+  assert.deepEqual(shared.map((p) => p.login), a.list.map((p) => p.login))
+  assert.ok(shared.every((p) => p.received.length === 2))
+  assert.deepEqual(shared[0].received[0].song, { title: payload.title, artist: payload.artist, selected: false })
+  assert.doesNotMatch(JSON.stringify(shared), /"(?:giver|reason|video|id|edge|done)"/)
+  const anonymousImage = await images('recommendations')
+  assert.deepEqual(anonymousImage.rows, shared)
   await assert.rejects(images('assignments'))
   await assert.rejects(api('image', { type: 'recommendations' }, tokens[0]))
   const ids = received.map((x) => x.song.id)
@@ -128,9 +150,12 @@ test('전체 흐름, 권한, 동시 저장, 마감, 익명, 중복 추천, PNG, 
   await assert.rejects(api('select', { ids: [] }, tokens[0]))
   await api('select', { ids }, tokens[0])
   await api('select', { ids: ids.slice(0, 1) }, tokens[0])
+  const otherPlayerView = await home(1)
+  assert.deepEqual(otherPlayerView.list[0].received.map((r) => r.song.selected), [true, false])
   assert.equal((await images('performances')).rows[0].received.length, 1)
   await advance(3)
-  assert.ok((await home(0)).received.every((r) => /^test[0-4]$/.test(r.giver)))
+  assert.ok((await home(0)).received.every((r) => /^test[0-4]$/.test(r.giver) && r.song.video === 'abcdefghijk'))
+  assert.ok((await home(1)).list[0].received.every((r) => /^test[0-4]$/.test(r.giver) && r.song.reason === payload.reason))
   await assert.rejects(api('select', { ids }, tokens[0]))
   const assignments = (await images('assignments')).rows
   for (const recipient of assignments) {

@@ -43,7 +43,7 @@ const field = (label, name, type = 'text', attrs = '', value = '') =>
   ' value="' +
   esc(value) +
   '"></label>'
-const pin = (label = 'PIN 4자리', name = 'pin') =>
+const pin = (label = '로그인 암호 4자리', name = 'pin') =>
   field(
     label,
     name,
@@ -128,11 +128,11 @@ function help() {
     '찐빵 마니또 게임 방법',
     band +
       [
-        '찐빵 카페와 동일한 아이디와 게임 전용 PIN으로 가입해요. 5명 이상 모이면 관리자가 게임을 시작해요.',
+        '찐빵 카페와 동일한 아이디와 게임 전용 로그인 암호로 가입해요. 5명 이상 모이면 관리자가 게임을 시작해요.',
         '배정된 두 멤버가 일렉기타로 연주하면 좋을 곡을 한 곡씩 추천해요. 누가 골랐는지는 비밀이에요!',
         '추천이 마감되면 수정할 수 없어요. 관리자가 곡을 공개할 때까지 기다려 주세요.',
-        '추천받은 곡 중 직접 기타로 연주할 곡을 골라요. 한 곡만 골라도, 두 곡 모두 골라도 돼요.',
-        '마니또가 공개되면 모두의 추천과 최종 연주곡을 함께 볼 수 있어요.',
+        '두 명의 마니또가 골라 준 곡 중 연주할 곡을 선택해요. 참여 현황에서 모두가 받은 추천곡과 선택 결과를 볼 수 있어요.',
+        '정체가 공개되면 누가 어떤 곡을 추천했는지 알 수 있어요. 추천 이유와 영상 링크도 확인할 수 있어요.',
       ]
         .map((text, i) => '<div><h3>' + (i + 1) + '. ' + stages[i] + '</h3><p>' + text + '</p></div>')
         .join('') +
@@ -186,7 +186,7 @@ function auth() {
     register: '참여자 가입',
     login: '참여자 로그인',
     admin: '관리자 로그인',
-    change: '새 PIN 설정',
+    change: '새 로그인 암호 설정',
   }[screen]
   const body = {
     id:
@@ -216,9 +216,9 @@ function auth() {
       '</b></p>' +
       btn('back', '수정', 'simple') +
       '</div><p class="sub">아이디는 참여자 명단과 공유 이미지에 표시돼요.</p>' +
-      pin('게임 전용 PIN 4자리'),
+      pin('게임 전용 로그인 암호 4자리'),
     login: '<p>아이디 <b>' + esc(login) + '</b></p>' + pin(),
-    change: '<p>임시 PIN을 새 PIN으로 변경해 주세요.</p>' + pin('임시 PIN', 'old') + pin('새 PIN'),
+    change: '<p>임시 로그인 암호를 새 암호로 변경해 주세요.</p>' + pin('임시 로그인 암호', 'old') + pin('새 로그인 암호'),
   }[screen]
   return (
     '<section class="sheet"><div class="row">' +
@@ -257,9 +257,8 @@ function song(s) {
     esc(s.title) +
     '</h3><b>' +
     esc(s.artist) +
-    '</b><p>' +
-    esc(s.reason) +
-    '</p>' +
+    '</b>' +
+    (s.reason ? '<p>' + esc(s.reason) + '</p>' : '') +
     (s.video
       ? '<div class="wrap">' +
         btn('play:' + s.video, icon('play') + '재생', 'compact') +
@@ -279,7 +278,7 @@ function targets() {
       waiting(
         '친구들을 기다리고 있어요',
         session.list.length +
-          '명 참여 중 · 5명부터 시작할 수 있어요.\n게임이 시작되면 내 대상 두 명이 나타나요.',
+          '명 참여 중 · 5명부터 시작할 수 있어요.\n게임이 시작되고 추천곡이 공개되면 내 마니또 두 명이 골라 준 곡을 볼 수 있어요.',
       ) + btn('refresh', icon('refresh') + '새로고침', 'yellow')
     )
   return (
@@ -356,26 +355,24 @@ function received() {
   )
 }
 function roster() {
-  return (
+  const heading =
     '<div class="roster-title"><h2>참여 현황 · ' +
     session.list.length +
-    '명</h2>' + band + '</div><div class="card stack">' +
-    session.list
-      .map(
-        (p) =>
-          '<div class="row"><b>' +
-          esc(p.login) +
-          '</b>' +
-          (event.stage ? chip(p.done ? '추천 완료' : '추천 중', p.done) : '') +
-          '</div>' +
-          (p.received
-            ? p.received
-                .map((r) => '<div><p>보낸 사람 · ' + esc(r.giver) + '</p>' + song(r.song) + '</div>')
-                .join('') + '<div class="line"></div>'
-            : ''),
-      )
-      .join('') +
-    '</div>'
+    '명</h2>' + band + '</div>'
+  if (!session.list.some((p) => p.received))
+    return heading + '<div class="card stack">' +
+      session.list.map((p) => '<div class="row"><b>' + esc(p.login) + '</b></div>').join('') + '</div>'
+  return (
+    heading +
+    (event.stage === 3 ? '<p class="sub">참여자별 추천곡과 선택 결과를 볼 수 있어요. 마니또의 정체는 아직 비밀이에요.</p>' : '') +
+    session.list.filter((p) => p.received).map((p) => {
+      const count = p.received.filter((r) => r.song?.selected).length
+      return '<section class="card stack"><div class="row"><h3>' + esc(p.login) + '</h3>' +
+        chip(count ? '선택 ' + count + '곡' : '미선택', count) + '</div>' +
+        p.received.map(({ slot, giver, song: s }) =>
+          '<div><p class="sub">마니또 ' + slot + (giver ? ' · ' + esc(giver) : '') + '</p>' + song(s) + '</div>',
+        ).join('') + '</section>'
+    }).join('')
   )
 }
 function participant() {
@@ -465,7 +462,7 @@ function admin() {
                 .map((r) => '<div><b>받은 곡 ← ' + esc(r.giver) + '</b>' + song(r.song) + '</div>')
                 .join('') +
               '<div class="wrap">' +
-              btn('resetPin:' + p.id, 'PIN 초기화', 'compact') +
+              btn('resetPin:' + p.id, '로그인 암호 초기화', 'compact') +
               (!st ? btn('remove:' + p.id, '참여자 삭제', 'compact danger') : '') +
               '</div></div></details>'
             )
@@ -583,14 +580,14 @@ function advance() {
       '명\n' +
       names(missing) +
       '\n마감하면 더 이상 추천을 수정할 수 없어요.',
-    '이제 각 참여자가 받은 곡을 보고 연주곡을 선택할 수 있어요. 추천자는 아직 비밀이에요.',
+    '모두가 참여자별 추천곡과 선택 결과를 볼 수 있어요. 추천자의 정체는 아직 비밀이에요.',
     '미등록 ' +
       left +
       '건 · 미선택 ' +
       unpicked.length +
       '명\n' +
       names(unpicked) +
-      '\n전체 배정과 추천곡을 공개하고 선택을 확정해요. 미선택 상태도 그대로 확정돼요.',
+      '\n마니또의 정체와 배정 관계를 공개하고 연주곡 선택을 확정해요.',
   ]
   confirmBox(next[st], msg[st] + '\n되돌릴 수 없어요.', 'advanceNow:' + operationId(), next[st])
 }
@@ -651,14 +648,14 @@ async function click(el) {
         '<div class="solo">' + puppy + '</div><p class="center">' +
           esc(session.me.login) +
           '</p>' +
-          btn('change', 'PIN 변경') +
+          btn('change', '로그인 암호 변경') +
           btn('logout', '로그아웃', 'yellow') +
           (!event.stage ? btn('withdraw', '탈퇴하기', 'simple') : ''),
       )
     case 'change':
       return modal(
-        'PIN 변경',
-        '<form data-kind="change">' + pin('현재 PIN', 'old') + pin('새 PIN') + submit('변경하기') + '</form>',
+        '로그인 암호 변경',
+        '<form data-kind="change">' + pin('현재 로그인 암호', 'old') + pin('새 로그인 암호') + submit('변경하기') + '</form>',
       )
     case 'withdraw':
       return confirmBox(
@@ -703,14 +700,14 @@ async function click(el) {
       return update('remove', { id }, '삭제했어요.')
     case 'resetPin':
       return modal(
-        '임시 PIN 발급',
+        '임시 로그인 암호 발급',
         '<p>' +
           esc(person().login) +
-          ' 님의 기존 로그인이 해제돼요. 임시 PIN을 직접 전달해 주세요.</p><form data-kind="resetPin" data-id="' +
+          ' 님의 기존 로그인이 해제돼요. 임시 로그인 암호를 직접 전달해 주세요.</p><form data-kind="resetPin" data-id="' +
           id +
           '">' +
-          pin('임시 PIN') +
-          submit('PIN 초기화') +
+          pin('임시 로그인 암호') +
+          submit('로그인 암호 초기화') +
           '</form>',
       )
     case 'advance':
@@ -781,9 +778,9 @@ async function submitForm(form) {
     {
       settings: '설정을 저장했어요.',
       save: '추천곡을 저장했어요.',
-      change: 'PIN을 변경했어요.',
+      change: '로그인 암호를 변경했어요.',
       select: '연주곡을 저장했어요.',
-      resetPin: '임시 PIN을 발급했어요.',
+      resetPin: '임시 로그인 암호를 발급했어요.',
     }[kind],
   )
 }

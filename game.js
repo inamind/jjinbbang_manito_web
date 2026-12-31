@@ -26,7 +26,7 @@ const checkId = (id) => {
   return normalize(id)
 }
 function verifyPin(pin, salt, pepper) {
-  validate(typeof pin === 'string' && /^\d{4}$/.test(pin), 'PIN은 숫자 네 자리로 입력해 주세요.')
+  validate(typeof pin === 'string' && /^\d{4}$/.test(pin), '로그인 암호는 숫자 네 자리로 입력해 주세요.')
   return scryptSync(pin + pepper, salt, 32).toString('hex')
 }
 export function videoId(url) {
@@ -73,11 +73,17 @@ export function assign(ids) {
   }
   throw new Error('Assignment failed')
 }
+const defaultNotice = '두 명의 마니또가 나에게 한 곡씩 추천해 줘요.\n그중 연주할 곡을 골라요!'
+const previousNotices = new Set([
+  '두 친구에게 한 곡씩 추천하고,\n추천받은 곡 중 내 연주곡을 골라요!',
+  '두 친구에게 마음을 담아 곡을 추천하고,\n나만의 마니또가 고른 곡을 만나보세요!',
+])
+
 export function fresh(
   info = {
     name: '찐빵 마니또',
     date: '',
-    notice: '두 친구에게 한 곡씩 추천하고,\n추천받은 곡 중 내 연주곡을 골라요!',
+    notice: defaultNotice,
   },
 ) {
   return {
@@ -97,22 +103,28 @@ export function archive(db) {
 }
 function views(db) {
   const { game: g, people, edges, songs, picks } = db
-  const event = { name: g.name, date: g.date, notice: g.notice, stage: g.stage }
+  const reveal = g.stage === 4
+  const event = {
+    name: g.name,
+    date: g.date,
+    notice: previousNotices.has(g.notice) ? defaultNotice : g.notice,
+    stage: g.stage,
+  }
   const loginOf = (id) => people.find((p) => p.id === id).login
   const song = (e) => songs.find((s) => s.edge === e.id)
   const outgoing = (id) => edges.filter((e) => e.from === id)
   const incoming = (id) => edges.filter((e) => e.to === id).sort((a, b) => a.slot - b.slot)
-  function received(id, reveal = false, share = false) {
+  function received(id, showRecommender, includeSongId = false) {
     return incoming(id).map((e) => {
       const s = song(e)
       return {
         slot: e.slot,
-        giver: reveal ? loginOf(e.from) : undefined,
+        ...(showRecommender && { giver: loginOf(e.from) }),
         song: s && {
           title: s.title,
           artist: s.artist,
-          reason: s.reason,
-          ...(!share && { id: s.id, video: s.video }),
+          ...(includeSongId && { id: s.id }),
+          ...(showRecommender && { reason: s.reason, ...(includeSongId && { video: s.video }) }),
           selected: picks.some((x) => x.song === s.id),
         },
       }
@@ -121,8 +133,7 @@ function views(db) {
   const sent = (id) => outgoing(id).map((e) => ({ id: e.id, target: loginOf(e.to), song: song(e) }))
   const list = people.map((p) => ({
     login: p.login,
-    ...(g.stage > 0 && { done: outgoing(p.id).filter(song).length === 2 }),
-    ...(g.stage === 4 && { received: received(p.id, true, true) }),
+    ...(g.stage >= 3 && { received: received(p.id, reveal) }),
   }))
   return {
     event,
@@ -132,13 +143,13 @@ function views(db) {
       me: { login: p.login },
       list,
       sent: sent(p.id),
-      received: g.stage >= 3 ? received(p.id, g.stage === 4) : [],
+      received: g.stage >= 3 ? received(p.id, reveal, true) : [],
     }),
     admin: () => ({
       event,
       role: 'admin',
       total: songs.length,
-      list: people.map((p) => ({ ...profile(p), sent: sent(p.id), received: received(p.id, true) })),
+      list: people.map((p) => ({ ...profile(p), sent: sent(p.id), received: received(p.id, true, true) })),
     }),
     image: (type) => {
       validate(['recommendations', 'performances', 'assignments'].includes(type))
@@ -154,7 +165,7 @@ function views(db) {
                 recommenders: incoming(p.id).map((e) => ({ slot: e.slot, login: loginOf(e.from) })),
               }
             : {
-                received: received(p.id, g.stage === 4, true).filter(
+                received: received(p.id, reveal).filter(
                   (x) => type !== 'performances' || x.song?.selected,
                 ),
               }),
@@ -242,7 +253,7 @@ export function engine(store, { admin, pepper }) {
       rate('user:' + id)
       validate(
         p && equal(p.verifier, verifyPin(input.pin, p.salt, pepper)),
-        '아이디 또는 PIN을 확인해 주세요.',
+        '아이디 또는 로그인 암호를 확인해 주세요.',
       )
       limits.delete('user:' + id)
       return loginView(p, issue(g, p))
@@ -329,7 +340,7 @@ export function engine(store, { admin, pepper }) {
         rate('user:' + normalize(me.login))
         validate(
           equal(me.verifier, verifyPin(input.old, me.salt, pepper)) && input.old !== input.pin,
-          '현재 PIN을 확인하고 다른 PIN을 설정해 주세요.',
+          '현재 로그인 암호를 확인하고 다른 암호를 설정해 주세요.',
         )
         limits.delete('user:' + normalize(me.login))
         me.salt = secret()
