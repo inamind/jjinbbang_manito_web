@@ -131,7 +131,7 @@ function help() {
         '찐빵 카페와 동일한 아이디와 게임 전용 로그인 암호로 가입해요. 5명 이상 모이면 관리자가 게임을 시작해요.',
         '배정된 두 멤버가 일렉기타로 연주하면 좋을 곡을 한 곡씩 추천해요. 누가 골랐는지는 비밀이에요!',
         '추천곡이 마감되면 받은 곡 탭에서 내 추천곡을 미리 볼 수 있어요. 등록한 추천곡의 수정은 마감돼요.',
-        '두 명의 마니또가 골라 준 곡 중 연주할 곡을 선택해요. 참여 현황에서 모두가 받은 추천곡과 선택 결과를 볼 수 있어요.',
+        '두 명의 마니또가 골라 준 곡 중 연주할 한 곡을 선택해요. 참여 현황에서 모두가 받은 추천곡과 선택 결과를 볼 수 있어요.',
         '마니또가 공개되면 누가 어떤 곡을 추천했는지 알 수 있어요. 추천 이유와 영상 링크도 확인할 수 있어요.',
       ]
         .map((text, i) => '<div><h3>' + (i + 1) + '. ' + stages[i] + '</h3><p>' + text + '</p></div>')
@@ -250,7 +250,7 @@ function header(admin = false) {
   )
 }
 const youtube = (id) => 'https://www.youtube.com/watch?v=' + id
-function song(s) {
+function song(s, showSelection = true) {
   if (!s) return '<p class="sub">추천 미등록</p>'
   return (
     '<div class="song"><h3>' +
@@ -266,7 +266,7 @@ function song(s) {
         youtube(s.video) +
         '" target="_blank" rel="noopener noreferrer">YouTube에서 열기 ↗</a></div>'
       : '') +
-    (s.selected ? '<div>' + chip('연주곡 선택', true) + '</div>' : '') +
+    (showSelection && s.selected ? '<div>' + chip('연주곡 선택', true) + '</div>' : '') +
     '</div>'
   )
 }
@@ -324,12 +324,14 @@ function received() {
     return waiting('아직 비밀이에요', '추천곡이 마감되면\n여기서 내게 온 곡을 확인할 수 있어요.', nap)
   const songs = session.received.filter((x) => x.song),
     editable = event.stage === 3
+  const saved = songs.filter((r) => r.song.selected)
   const same = songs.length === 2 && ['title', 'artist'].every((k) => songs[0].song[k] === songs[1].song[k])
   return (
     (editable ? '<form data-kind="select">' : '<div class="stack">') +
     '<h2>받은 추천곡</h2>' +
     (event.stage === 2 ? '<p class="sub">곡 공개 단계가 시작되면 연주곡을 선택할 수 있어요.</p>' : '') +
-    (same ? '<p>두 마니또가 같은 곡을 추천했어요.' + (editable ? ' 각각 선택할 수 있어요.' : '') + '</p>' : '') +
+    (editable && songs.length ? '<p class="sub">연주할 곡을 한 곡 골라 저장해 주세요.</p>' : '') +
+    (same ? '<p>두 마니또가 같은 곡을 추천했어요.</p>' : '') +
     session.received
       .map(
         ({ slot, giver, song: s }, i) =>
@@ -338,12 +340,12 @@ function received() {
           '"><h3>' +
           withFriend(i ? 'keys' : 'singer', '마니또 ' + slot + (giver ? ' · ' + esc(giver) : '')) +
           '</h3>' +
-          song(s) +
+          song(s, !editable) +
           (s && editable
-            ? '<label class="pick"><input type="checkbox" name="ids" value="' +
+            ? '<label class="pick"><input type="radio" name="ids" required value="' +
               s.id +
               '" ' +
-              (s.selected ? 'checked' : '') +
+              (saved.length === 1 && s.selected ? 'checked' : '') +
               '>연주곡으로 선택</label>'
             : '') +
           '</section>',

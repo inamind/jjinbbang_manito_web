@@ -301,11 +301,22 @@ try {
   p = user
   await action('tab:1')
   await wait('.pick')
-  await p.locator('input[type="checkbox"]').first().check()
+  const choices = p.getByRole('radio')
+  assert.equal(await choices.count(), 2)
+  assert.equal(await p.locator('.pick input:checked').count(), 0)
+  await choices.first().check()
   await submit()
-  await wait('.song .chip')
+  await wait('.pick')
+  assert.equal(await choices.first().isChecked(), true)
+  await choices.nth(1).check()
+  assert.equal(await choices.first().isChecked(), false)
+  assert.equal(await choices.nth(1).isChecked(), true)
+  await submit()
+  await wait('.pick')
+  assert.equal(await p.locator('.pick input:checked').count(), 1)
+  assert.equal(await choices.nth(1).isChecked(), true)
   await snap('select')
-  const ownSong = await p.locator('form .song h3').first().innerText()
+  const ownSong = await p.locator('form .song h3').nth(1).innerText()
   await apiAnonymousCheck()
   for (const [i, member] of members.entries()) {
     if (i === members.length - 1) break
@@ -316,6 +327,7 @@ try {
   async function apiAnonymousCheck() {
     const other = await playerApi('home', {}, members[0].token)
     assert.ok(other.data.list[0].received.some((r) => r.song.title === ownSong && r.song.selected))
+    assert.deepEqual(other.data.list[0].received.map((r) => r.song.selected), [false, true])
     assert.doesNotMatch(JSON.stringify(other.data.list), /"(?:giver|reason|video|edge|id|done)"/)
     await action('tab:2')
     await wait('.roster-title')

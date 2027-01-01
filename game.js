@@ -73,8 +73,9 @@ export function assign(ids) {
   }
   throw new Error('Assignment failed')
 }
-const defaultNotice = '두 명의 마니또가 나에게 한 곡씩 추천해 줘요.\n그중 연주할 곡을 골라요!'
+const defaultNotice = '두 명의 마니또가 나에게 한 곡씩 추천해 줘요.\n그중 연주할 한 곡을 골라요!'
 const previousNotices = new Set([
+  '두 명의 마니또가 나에게 한 곡씩 추천해 줘요.\n그중 연주할 곡을 골라요!',
   '두 친구에게 한 곡씩 추천하고,\n추천받은 곡 중 내 연주곡을 골라요!',
   '두 친구에게 마음을 담아 곡을 추천하고,\n나만의 마니또가 고른 곡을 만나보세요!',
 ])
@@ -377,14 +378,10 @@ export function engine(store, { admin, pepper }) {
       case 'select': {
         stage(3)
         const ids = input.ids
-        validate(
-          Array.isArray(ids) && ids.length >= 1 && ids.length <= 2 && new Set(ids).size === ids.length,
-          '연주할 곡을 한 곡 이상 골라 주세요.',
-        )
-        requireRole(ids.every((id) => view.participant(me).received.some((r) => r.song?.id === id && !!id)))
-        db.picks = db.picks
-          .filter((x) => x.person !== me.id)
-          .concat(ids.map((song) => ({ person: me.id, song })))
+        validate(Array.isArray(ids) && ids.length === 1, '연주할 곡을 한 곡만 골라 주세요.')
+        const [id] = ids
+        requireRole(!!id && view.participant(me).received.some((r) => r.song?.id === id))
+        db.picks = db.picks.filter((x) => x.person !== me.id).concat({ person: me.id, song: id })
         break
       }
       default:

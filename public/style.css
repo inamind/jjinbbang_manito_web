@@ -741,7 +741,7 @@ main.auth {
 .pick:has(:checked) {
   background: var(--mint);
 }
-input[type='checkbox'] {
+.pick input {
   width: 20px;
   height: 20px;
   accent-color: #115849;
