@@ -9,9 +9,9 @@ const esc = (v) =>
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   )
-const stages = ['모집', '추천 등록', '추천 마감', '곡 공개', '정체 공개']
-const status = ['참여자 모집 중', '추천곡 등록 중', '추천 마감', '연주곡 선택 중', '정체 공개']
-const next = ['게임 시작하기', '추천 마감하기', '추천곡 공개하기', '마니또 정체 공개하기']
+const stages = ['모집', '추천곡 등록', '추천곡 마감', '곡 공개', '마니또 공개']
+const status = ['참여자 모집 중', '추천곡 등록 중', '추천곡 마감', '연주곡 선택 중', '마니또 공개']
+const next = ['게임 시작하기', '추천곡 마감하기', '추천곡 공개하기', '마니또 공개하기']
 let event,
   session,
   token = '',
@@ -130,9 +130,9 @@ function help() {
       [
         '찐빵 카페와 동일한 아이디와 게임 전용 로그인 암호로 가입해요. 5명 이상 모이면 관리자가 게임을 시작해요.',
         '배정된 두 멤버가 일렉기타로 연주하면 좋을 곡을 한 곡씩 추천해요. 누가 골랐는지는 비밀이에요!',
-        '추천이 마감되면 수정할 수 없어요. 관리자가 곡을 공개할 때까지 기다려 주세요.',
+        '추천곡이 마감되면 받은 곡 탭에서 내 추천곡을 미리 볼 수 있어요. 등록한 추천곡의 수정은 마감돼요.',
         '두 명의 마니또가 골라 준 곡 중 연주할 곡을 선택해요. 참여 현황에서 모두가 받은 추천곡과 선택 결과를 볼 수 있어요.',
-        '정체가 공개되면 누가 어떤 곡을 추천했는지 알 수 있어요. 추천 이유와 영상 링크도 확인할 수 있어요.',
+        '마니또가 공개되면 누가 어떤 곡을 추천했는지 알 수 있어요. 추천 이유와 영상 링크도 확인할 수 있어요.',
       ]
         .map((text, i) => '<div><h3>' + (i + 1) + '. ' + stages[i] + '</h3><p>' + text + '</p></div>')
         .join('') +
@@ -278,13 +278,14 @@ function targets() {
       waiting(
         '친구들을 기다리고 있어요',
         session.list.length +
-          '명 참여 중 · 5명부터 시작할 수 있어요.\n게임이 시작되고 추천곡이 공개되면 내 마니또 두 명이 골라 준 곡을 볼 수 있어요.',
+          '명 참여 중 · 5명부터 시작할 수 있어요.\n추천곡이 마감되면 내 마니또 두 명이 골라 준 곡을 볼 수 있어요.',
       ) + btn('refresh', icon('refresh') + '새로고침', 'yellow')
     )
   return (
     '<div class="row"><h2>나의 마니또 대상</h2>' +
     chip(session.sent.filter((x) => x.song).length + ' / 2 완료', true) +
     '</div>' +
+    (event.stage === 2 ? btn('tab:1', icon('music') + '내가 받은 곡 보기', 'yellow') : '') +
     session.sent
       .map(
         ({ id, target, song: s }, i) =>
@@ -319,14 +320,16 @@ function targets() {
   )
 }
 function received() {
-  if (event.stage < 3)
-    return waiting('아직 비밀이에요', '관리자가 추천곡을 공개하면\n여기서 내게 온 곡을 확인할 수 있어요.', nap)
+  if (event.stage < 2 || !session.received.length)
+    return waiting('아직 비밀이에요', '추천곡이 마감되면\n여기서 내게 온 곡을 확인할 수 있어요.', nap)
   const songs = session.received.filter((x) => x.song),
     editable = event.stage === 3
   const same = songs.length === 2 && ['title', 'artist'].every((k) => songs[0].song[k] === songs[1].song[k])
   return (
-    '<form data-kind="select"><h2>받은 추천곡</h2>' +
-    (same ? '<p>두 마니또가 같은 곡을 추천했어요. 각각 선택할 수 있어요.</p>' : '') +
+    (editable ? '<form data-kind="select">' : '<div class="stack">') +
+    '<h2>받은 추천곡</h2>' +
+    (event.stage === 2 ? '<p class="sub">곡 공개 단계가 시작되면 연주곡을 선택할 수 있어요.</p>' : '') +
+    (same ? '<p>두 마니또가 같은 곡을 추천했어요.' + (editable ? ' 각각 선택할 수 있어요.' : '') + '</p>' : '') +
     session.received
       .map(
         ({ slot, giver, song: s }, i) =>
@@ -350,8 +353,8 @@ function received() {
       ? '<p>추천이 등록되지 않아 선택할 곡이 없어요.</p>'
       : editable
         ? submit('연주곡 선택 저장')
-        : '<p>연주곡 선택이 마감됐어요.</p>') +
-    '</form>'
+        : event.stage === 4 ? '<p>연주곡 선택이 마감됐어요.</p>' : '') +
+    (editable ? '</form>' : '</div>')
   )
 }
 function roster() {
@@ -579,7 +582,7 @@ function advance() {
       missing.length +
       '명\n' +
       names(missing) +
-      '\n마감하면 더 이상 추천을 수정할 수 없어요.',
+      '\n마감하면 참여자는 받은 곡을 확인할 수 있어요. 등록한 추천곡은 수정할 수 없어요.',
     '모두가 참여자별 추천곡과 선택 결과를 볼 수 있어요. 추천자의 정체는 아직 비밀이에요.',
     '미등록 ' +
       left +
@@ -737,7 +740,7 @@ async function click(el) {
           btn('image:recommendations', '전체 추천곡', 'yellow') +
           btn('image:performances', '최종 연주곡', 'mint') +
           btn('image:assignments', '마니또 배정 관계 · 대상별', 'primary', event.stage < 4 ? 'disabled' : '') +
-          (event.stage < 4 ? '<p class="sub">정체 공개 전에는 추천자가 익명으로 표시돼요.</p>' : ''),
+          (event.stage < 4 ? '<p class="sub">마니또 공개 전에는 추천자가 익명으로 표시돼요.</p>' : ''),
       )
     case 'image':
       return preview(id)

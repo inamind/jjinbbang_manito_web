@@ -73,7 +73,7 @@ try {
   }
   const participantStage = async (stage) => {
     for (const tab of [0, 1, 2]) {
-      await action('tab:' + tab)
+      await p.locator(`nav [data-action="tab:${tab}"]`).click()
       await wait(`nav [data-action="tab:${tab}"][aria-current="true"]`)
       await snap(`participant-${stage}-${tab}`)
     }
@@ -155,7 +155,7 @@ try {
   await fill('pin', '0001')
   await submit()
   await wait('.tabs')
-  assert.match(await p.locator('.card').innerText(), /추천곡이 공개되면 내 마니또 두 명/)
+  assert.match(await p.locator('.card').innerText(), /추천곡이 마감되면 내 마니또 두 명/)
   await snap('waiting')
   await action('account')
   await wait('dialog[open] .pup')
@@ -286,6 +286,14 @@ try {
   await advance(2)
   await snap('admin-closed')
   p = user
+  await action('tab:0')
+  await wait('nav [data-action="tab:0"][aria-current="true"]')
+  assert.equal(await p.locator('.steps .now').innerText(), '3\n추천곡 마감')
+  await p.getByRole('button', { name: '내가 받은 곡 보기' }).click()
+  await wait('main.game .song')
+  assert.equal(await p.locator('main.game .song').count(), 2)
+  assert.equal(await p.locator('form[data-kind="select"]').count(), 0)
+  assert.doesNotMatch(await p.locator('main.game').innerText(), /마니또 [12] ·|기타 솔로가 잘 어울려요/)
   await participantStage(2)
   p = a
   await advance(3)

@@ -129,8 +129,15 @@ test('전체 흐름, 권한, 동시 저장, 마감, 익명, 중복 추천, PNG, 
   await assert.rejects(send(edge, tokens[0]))
   await assert.rejects(api('delete', { id: edge.id }, tokens[0]))
   await assert.rejects(images('recommendations'))
-  assert.equal((await home(0)).received.length, 0)
-  assert.deepEqual((await home(0)).list, pending.list)
+  const closed = await home(0)
+  assert.deepEqual(closed.list, pending.list)
+  assert.deepEqual(closed.received, [1, 2].map((slot) => ({
+    slot,
+    song: { title: payload.title, artist: payload.artist, selected: false },
+  })))
+  assert.ok((await home(1)).received.some((r) => !r.song))
+  const ownSongId = (await api('home', {}, admin)).list[0].received[0].song.id
+  await assert.rejects(api('select', { ids: [ownSongId] }, tokens[0]), { code: 'INVALID_STAGE' })
   await advance(2)
   const received = (await home(0)).received
   assert.equal(received[0].song.title, received[1].song.title)

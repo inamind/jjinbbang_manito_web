@@ -143,7 +143,7 @@ function views(db) {
       me: { login: p.login },
       list,
       sent: sent(p.id),
-      received: g.stage >= 3 ? received(p.id, reveal, true) : [],
+      received: g.stage >= 2 ? received(p.id, reveal, g.stage >= 3) : [],
     }),
     admin: () => ({
       event,
