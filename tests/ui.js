@@ -65,8 +65,10 @@ try {
     await snap(name)
     await p.locator('dialog .round').click()
   }
-  const advance = async (stage) => {
+  const advance = async (stage, expected) => {
     await action('advance')
+    await wait('dialog[open]')
+    if (expected) assert.match(await p.locator('dialog').innerText(), expected)
     await snap('admin-confirm-' + stage)
     await p.locator('dialog .primary').click()
     await wait('main.admin details')
@@ -250,7 +252,7 @@ try {
   await p.setViewportSize({ width: 360, height: 740 })
   await snap('admin-mobile')
   p = user
-  await p.locator('header [data-action="refresh"]').click()
+  await p.locator('.steps .now').filter({ hasText: '추천곡 등록' }).waitFor({ timeout: 10000 })
   await wait('form[data-kind="save"]')
   await snap('song-form')
   await p.locator('[name="title"]').nth(1).fill('임시 작성')
@@ -281,9 +283,7 @@ try {
       )
   }
   p = a
-  await action('refresh')
-  await wait('main.admin')
-  await advance(2)
+  await advance(2, /미등록 0건 · 미완료 0명/)
   await snap('admin-closed')
   p = user
   await action('tab:0')
@@ -311,7 +311,16 @@ try {
   await choices.nth(1).check()
   assert.equal(await choices.first().isChecked(), false)
   assert.equal(await choices.nth(1).isChecked(), true)
+  await action('tab:2')
+  await wait('.roster-title')
+  await action('tab:1')
+  await wait('.pick')
+  assert.equal(await choices.nth(1).isChecked(), true)
   await submit()
+  await wait('.pick')
+  await p.reload()
+  await wait('main.game .tabs')
+  await action('tab:1')
   await wait('.pick')
   assert.equal(await p.locator('.pick input:checked').count(), 1)
   assert.equal(await choices.nth(1).isChecked(), true)
@@ -342,8 +351,13 @@ try {
   await wait('main.admin')
   await snapDialog('admin-images-anonymous', 'images')
   await action('images')
+  assert.equal(await p.getByRole('button', { name: '마니또로부터 추천받은 곡' }).count(), 1)
+  assert.equal(await p.locator('[data-action="image:performances"]').count(), 0)
   await action('image:recommendations')
   await wait('#preview img')
+  assert.equal(await p.locator('#preview img').getAttribute('alt'), '마니또로부터 추천받은 곡')
+  const saveButton = await p.getByRole('button', { name: 'PNG 저장' }).boundingBox()
+  assert.ok(saveButton && saveButton.y + saveButton.height <= p.viewportSize().height)
   await p.locator('#preview img').evaluate((img) => img.decode())
   await snap('admin-preview-anonymous')
   const anonDownload = p.waitForEvent('download')
@@ -359,10 +373,13 @@ try {
   assert.match(await p.locator('section.card').first().innerText(), /마니또 1 · [가-힣]/)
   p = a
   await snapDialog('admin-images-final', 'images')
-  for (const t of ['recommendations', 'performances', 'assignments']) {
+  for (const t of ['performances', 'assignments']) {
     await action('images')
+    assert.equal(await p.locator('[data-action="image:recommendations"]').count(), 0)
     await action('image:' + t)
     await wait('#preview img')
+    if (t === 'performances')
+      assert.equal(await p.locator('#preview img').getAttribute('alt'), '멤버별 연주곡(최종확정)')
     await p.locator('#preview img').evaluate((img) => img.decode())
     assert.equal(await p.locator('#preview img').evaluate((img) => img.naturalWidth), 1080)
     await snap('admin-preview-' + t)

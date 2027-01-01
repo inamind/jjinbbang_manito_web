@@ -149,29 +149,31 @@ function views(db) {
     admin: () => ({
       event,
       role: 'admin',
+      revision: db.audit.length,
       total: songs.length,
       list: people.map((p) => ({ ...profile(p), sent: sent(p.id), received: received(p.id, true, true) })),
     }),
     image: (type) => {
       validate(['recommendations', 'performances', 'assignments'].includes(type))
-      validate(g.stage >= (type === 'assignments' ? 4 : 3), '아직 공개할 수 없어요.', 'INVALID_STAGE')
-      return {
-        event,
-        type,
-        rows: people.map((p) => ({
-          login: p.login,
-          ...(type === 'assignments'
-            ? {
-                targets: outgoing(p.id).map((e) => loginOf(e.to)),
-                recommenders: incoming(p.id).map((e) => ({ slot: e.slot, login: loginOf(e.from) })),
-              }
-            : {
-                received: received(p.id, reveal).filter(
-                  (x) => type !== 'performances' || x.song?.selected,
-                ),
-              }),
-        })),
-      }
+      const imageStage = type === 'recommendations' ? 3 : 4
+      validate(g.stage === imageStage, '현재 단계에서 저장할 수 없는 이미지예요.', 'INVALID_STAGE')
+      if (type === 'assignments')
+        return {
+          event,
+          type,
+          rows: people.map(({ id, login }) => ({
+            login,
+            targets: outgoing(id).map((e) => loginOf(e.to)),
+            recommenders: incoming(id).map((e) => ({ slot: e.slot, login: loginOf(e.from) })),
+          })),
+        }
+      const rows = people.map(({ id, login }) => ({
+        login,
+        received: received(id, false).filter((r) => type === 'recommendations' || r.song?.selected),
+      }))
+      const included = type === 'performances' ? rows.filter((row) => row.received.length) : rows
+      validate(included.length, '확정된 연주곡이 없어요.')
+      return { event, type, rows: included }
     },
   }
 }
@@ -181,6 +183,11 @@ export function engine(store, { admin, pepper }) {
   const sessions = new Map(),
     limits = new Map()
   let tail = Promise.resolve()
+  // Frequent stage checks share a short-lived snapshot instead of reading Sheets for each participant.
+  let stageSnapshot
+  function rememberStage(game) {
+    stageSnapshot = { stage: game.stage, expires: Date.now() + 30000 }
+  }
   function rate(key, max = 5) {
     const now = Date.now()
     for (const [k, v] of limits) if (v.until <= now) limits.delete(k)
@@ -204,14 +211,20 @@ export function engine(store, { admin, pepper }) {
     if (participantsOnly) {
       validate(a !== 'admin' && (!session || session.uid), '참여자 전용 주소입니다.', 'FORBIDDEN')
     }
+    if (a === 'stage') {
+      if (!stageSnapshot || stageSnapshot.expires <= now) rememberStage((await store.read()).game)
+      return { stage: stageSnapshot.stage }
+    }
     if (['check', 'register', 'login', 'admin'].includes(a)) rate('source:' + ip, 240)
     const db = await store.read()
     const { game: g, people, edges, songs } = db
+    rememberStage(g)
     const view = views(db)
     const stage = (n) => validate(g.stage === n, '게임 단계가 바뀌었어요.', 'INVALID_STAGE')
     const commit = async (actor, details = '') => {
       db.audit.push({ time: new Date().toISOString(), action: a, actor, details })
       await store.write(db)
+      rememberStage(g)
     }
     const loginView = (p, token) => ({
       ...(p?.change
@@ -279,6 +292,8 @@ export function engine(store, { admin, pepper }) {
         validate(/^[\da-f-]{36}$/i.test(input.operation || ''))
         if (db.audit.some((x) => x.details === input.operation)) return view.admin()
         stage(input.stage)
+        if (a === 'advance' && input.revision !== undefined)
+          validate(input.revision === db.audit.length, '집계가 바뀌었어요. 최신 집계를 확인해 주세요.', 'STALE_ADVANCE')
       }
       switch (a) {
         case 'advance':
@@ -307,7 +322,9 @@ export function engine(store, { admin, pepper }) {
             details: input.operation,
           })
           await store.archive(archive(db))
-          await store.write(fresh({ name: g.name, date: g.date, notice: g.notice }))
+          const newGame = fresh({ name: g.name, date: g.date, notice: g.notice })
+          await store.write(newGame)
+          rememberStage(newGame.game)
           sessions.clear()
           return { exit: true }
         case 'remove':

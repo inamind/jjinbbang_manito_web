@@ -1,9 +1,10 @@
+export const imageTitles = {
+  recommendations: '마니또로부터 추천받은 곡',
+  performances: '멤버별 연주곡(최종확정)',
+  assignments: '마니또 배정 관계',
+}
+
 export async function makeImage({ event, type, rows }) {
-  const titles = {
-    recommendations: '전체 추천곡',
-    performances: '최종 연주곡',
-    assignments: '마니또 배정 관계',
-  }
   const canvas = document.createElement('canvas'),
     ctx = canvas.getContext('2d')
   const ink = '#31211f'
@@ -48,7 +49,7 @@ export async function makeImage({ event, type, rows }) {
   }
   y = 55
   await text(event.name, 62, 65, ink, true)
-  await text(titles[type] + (event.date ? '  ·  ' + event.date : ''), 40, 65, '#822f44', true)
+  await text(imageTitles[type] + (event.date ? '  ·  ' + event.date : ''), 40, 65, '#822f44', true)
   if (type === 'assignments') await text('곡을 받는 사람별로 추천해 준 마니또를 정리했어요.', 29, 65, '#73534a')
   y += 34
   for (const row of rows) {
@@ -78,21 +79,13 @@ export async function makeImage({ event, type, rows }) {
       }
       y += 17
       panelHeight = y - panelTop
-    } else if (!row.received.length) {
-      await text('미선택', 36)
     }
     for (const r of row.received || []) {
       y += 14
       const s = r.song
-      await text(
-        (r.giver || '마니또 ' + r.slot) + (s?.selected ? '   ♥ 연주곡' : '') + (!s ? '   · 미등록' : ''),
-        33,
-        84,
-        '#932f49',
-      )
-      if (!s) continue
-      await text(s.title + '  —  ' + s.artist, 38, 84)
-      if (s.reason) await text(s.reason, 30, 84, '#73534a')
+      if (type === 'recommendations')
+        await text('마니또 ' + r.slot + (!s ? '   · 미등록' : ''), 33, 84, '#932f49')
+      if (s) await text(s.title + '  —  ' + s.artist, 38, 84)
     }
     y += 32
     height = y - start

@@ -1,5 +1,5 @@
 import { icon } from './icons.js'
-import { makeImage } from './image.js'
+import { imageTitles, makeImage } from './image.js'
 
 const $ = (s) => document.querySelector(s),
   app = $('main'),
@@ -12,6 +12,7 @@ const esc = (v) =>
 const stages = ['모집', '추천곡 등록', '추천곡 마감', '곡 공개', '마니또 공개']
 const status = ['참여자 모집 중', '추천곡 등록 중', '추천곡 마감', '연주곡 선택 중', '마니또 공개']
 const next = ['게임 시작하기', '추천곡 마감하기', '추천곡 공개하기', '마니또 공개하기']
+const sessionKey = 'manito-session:' + location.pathname
 let event,
   session,
   token = '',
@@ -19,12 +20,15 @@ let event,
   login = '',
   tab = 0,
   busy = false,
+  syncingStage = false,
+  pendingSong = '',
   timer,
   picture
 const drafts = new Map()
 document.addEventListener('input', (e) => {
   const form = e.target.form
   if (form?.dataset.kind === 'save') drafts.set(form.dataset.id, Object.fromEntries(new FormData(form)))
+  if (form?.dataset.kind === 'select') pendingSong = e.target.value
 })
 const btn = (action, text, css = '', extra = '') =>
   '<button type="button" data-action="' + action + '" class="' + css + '" ' + extra + '>' + text + '</button>'
@@ -285,6 +289,9 @@ function targets() {
     '<div class="row"><h2>나의 마니또 대상</h2>' +
     chip(session.sent.filter((x) => x.song).length + ' / 2 완료', true) +
     '</div>' +
+    (event.stage === 1
+      ? '<p class="sub">마니또 공개 후 추천 이유는 참여자 모두에게 보이고, 영상 링크는 곡을 받은 멤버가 볼 수 있어요.</p>'
+      : '') +
     (event.stage === 2 ? btn('tab:1', icon('music') + '내가 받은 곡 보기', 'yellow') : '') +
     session.sent
       .map(
@@ -325,6 +332,7 @@ function received() {
   const songs = session.received.filter((x) => x.song),
     editable = event.stage === 3
   const saved = songs.filter((r) => r.song.selected)
+  const checked = pendingSong || (saved.length === 1 ? saved[0].song.id : '')
   const same = songs.length === 2 && ['title', 'artist'].every((k) => songs[0].song[k] === songs[1].song[k])
   return (
     (editable ? '<form data-kind="select">' : '<div class="stack">') +
@@ -342,10 +350,12 @@ function received() {
           '</h3>' +
           song(s, !editable) +
           (s && editable
-            ? '<label class="pick"><input type="radio" name="ids" required value="' +
+            ? '<label class="pick"><input type="radio" name="ids" required aria-label="' +
+              esc(s.title + ' · 마니또 ' + slot + ' 추천곡 선택') +
+              '" value="' +
               s.id +
               '" ' +
-              (saved.length === 1 && s.selected ? 'checked' : '') +
+              (s.id === checked ? 'checked' : '') +
               '>연주곡으로 선택</label>'
             : '') +
           '</section>',
@@ -489,6 +499,7 @@ function render() {
           : participant()
         : auth()
   if (event.stage !== 1) drafts.clear()
+  if (event.stage !== 3) pendingSong = ''
   for (const form of app.querySelectorAll('form[data-kind="save"]')) {
     const draft = drafts.get(form.dataset.id)
     if (draft) for (const [key, value] of Object.entries(draft)) form.elements.namedItem(key).value = value
@@ -514,8 +525,32 @@ async function api(action, data = {}) {
   if (result.error) throw Object.assign(Error(result.message), { code: result.error })
   return result.data
 }
+function tabSession(value) {
+  try {
+    if (value === undefined) return sessionStorage.getItem(sessionKey) || ''
+    if (value) sessionStorage.setItem(sessionKey, value)
+    else sessionStorage.removeItem(sessionKey)
+  } catch {
+    return ''
+  }
+}
+async function resume() {
+  token = tabSession()
+  if (token) {
+    app.innerHTML = ''
+    try {
+      await update('home')
+      return
+    } catch (e) {
+      if (!['UNAUTHENTICATED', 'FORBIDDEN'].includes(e.code)) throw e
+    }
+  }
+  await start()
+}
 async function start() {
   drafts.clear()
+  pendingSong = ''
+  tabSession('')
   token = ''
   session = null
   login = ''
@@ -537,9 +572,13 @@ async function start() {
 async function update(action, data = {}, msg = '') {
   const result = await api(action, data)
   if (action === 'save' || action === 'delete') drafts.delete(data.id)
+  if (action === 'select') pendingSong = ''
   if (result.exit || action === 'logout') await start()
   else {
-    if (result.token) token = result.token
+    if (result.token) {
+      token = result.token
+      tabSession(result.role === 'admin' ? '' : token)
+    }
     session = result
     event = result.event
     dialog.close()
@@ -548,6 +587,22 @@ async function update(action, data = {}, msg = '') {
     else navigate(target)
   }
   if (msg) toast(msg)
+}
+
+async function syncStage() {
+  if (syncingStage || busy || dialog.open || document.hidden || session?.role !== 'user' || event.stage === 4)
+    return
+  syncingStage = true
+  const activeToken = token
+  try {
+    const latest = await api('stage')
+    if (activeToken === token && !busy && !dialog.open && latest.stage !== event.stage)
+      await guard(() => update('home', {}, '게임 단계가 바뀌었어요.'))
+  } catch {
+    // A background connection failure can be retried on the next check.
+  } finally {
+    syncingStage = false
+  }
 }
 
 function settings() {
@@ -572,9 +627,12 @@ function operationId() {
     ([4, 6, 8, 10].includes(i) ? '-' : '') + byte.toString(16).padStart(2, '0'),
   ).join('')
 }
-function advance() {
-  const st = event.stage,
-    { n, missing, unpicked, left } = stats()
+async function advance() {
+  const st = event.stage
+  await update('home')
+  if (st !== event.stage || st === 4) return toast('게임 단계가 바뀌었어요.')
+  const { n, missing, unpicked, left } = stats()
+  if (st === 0 && n < 5) return toast('다섯 명부터 시작할 수 있어요.')
   const names = (list) => list.map((p) => esc(p.login)).join(', ')
   const msg = [
     n + '명의 마니또를 배정해요. 시작하면 가입, 탈퇴, 삭제 및 재배정이 불가능해요.',
@@ -602,9 +660,9 @@ async function preview(type) {
   const share = navigator.canShare?.({ files: [picture] })
   modal(
     '이미지 미리보기',
-    '<div id="preview"><img alt="공유 이미지 미리보기"></div>' +
-      btn('download', 'PNG 저장', 'yellow') +
-      (share ? btn('share', '공유하기', 'mint') : '') +
+    '<div class="wrap">' + btn('download', 'PNG 저장', 'yellow') +
+      (share ? btn('share', '공유하기', 'mint') : '') + '</div>' +
+      '<div id="preview"><img alt="' + esc(imageTitles[type]) + '"></div>' +
       btn('images', '종류 다시 선택', 'simple'),
   )
   $('#preview img').src = URL.createObjectURL(picture)
@@ -637,7 +695,7 @@ async function click(el) {
     case 'back':
       return navigate(['register', 'login'].includes(screen) ? 'id' : 'start')
     case 'retry':
-      return start()
+      return resume()
     case 'refresh':
       return update('home', {}, '최신 상태로 불러왔어요.')
     case 'tab':
@@ -718,7 +776,7 @@ async function click(el) {
     case 'advance':
       return advance()
     case 'advanceNow':
-      return update('advance', { operation: id, stage: event.stage }, '게임 단계가 바뀌었어요.')
+      return update('advance', { operation: id, stage: event.stage, revision: session.revision }, '게임 단계가 바뀌었어요.')
     case 'reset':
       return modal(
         '새 게임을 시작할까요?',
@@ -735,15 +793,19 @@ async function click(el) {
           submit('보관 후 초기화', 'danger') +
           '</form>',
       )
-    case 'images':
+    case 'images': {
+      const finalized = event.stage === 4
+      const hasPerformances = session.list.some((p) => p.received.some((r) => r.song?.selected))
       return modal(
         '공유 이미지',
-        band + '<p>전체 참여자를 한 장의 PNG로 저장해요.</p>' +
-          btn('image:recommendations', '전체 추천곡', 'yellow') +
-          btn('image:performances', '최종 연주곡', 'mint') +
-          btn('image:assignments', '마니또 배정 관계 · 대상별', 'primary', event.stage < 4 ? 'disabled' : '') +
-          (event.stage < 4 ? '<p class="sub">마니또 공개 전에는 추천자가 익명으로 표시돼요.</p>' : ''),
+        band + (finalized
+          ? btn('image:performances', imageTitles.performances, 'mint', hasPerformances ? '' : 'disabled') +
+            (!hasPerformances ? '<p class="sub">확정된 연주곡이 없어요.</p>' : '')
+          : btn('image:recommendations', imageTitles.recommendations, 'yellow') +
+            '<p class="sub">참여자마다 추천곡 두 자리를 익명으로 표시해요.</p>') +
+          btn('image:assignments', '마니또 배정 관계 · 대상별', 'primary', finalized ? '' : 'disabled'),
       )
+    }
     case 'image':
       return preview(id)
     case 'download': {
@@ -807,6 +869,9 @@ async function guard(fn, form) {
       if (token) await update('home')
       else await start()
       toast(message)
+    } else if (e.code === 'STALE_ADVANCE') {
+      await advance()
+      toast(message)
     } else if (!app.innerHTML)
       app.innerHTML =
         '<div class="card stack"><p>' + esc(message) + '</p>' + btn('retry', '다시 시도') + '</div>'
@@ -832,6 +897,8 @@ document.addEventListener('submit', (e) => {
   guard(() => submitForm(e.target), e.target)
 })
 window.addEventListener('pageshow', (e) => {
-  if (e.persisted) guard(start)
+  if (e.persisted) guard(token ? () => update('home') : resume)
 })
-guard(start)
+document.addEventListener('visibilitychange', syncStage)
+setInterval(syncStage, 5000)
+guard(resume)

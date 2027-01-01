@@ -95,9 +95,11 @@ test('기존 기본 안내를 갱신하고 직접 작성한 안내는 유지', a
 })
 test('전체 흐름, 권한, 동시 저장, 마감, 익명, 중복 추천, PNG, 초기화', async () => {
   const { api, admin, advance, tokens, reg, store } = await setup()
+  assert.deepEqual(await api('stage'), { stage: 0 })
   const operation = randomUUID()
   const [a, b] = await Promise.all([advance(0, operation), advance(0, operation)])
   assert.deepEqual(a, b)
+  assert.deepEqual(await api('stage'), { stage: 1 })
   assert.ok(a.list.every((p) => !('name' in p) && p.sent.every((r) => /^test[0-4]$/.test(r.target))))
   await assert.rejects(advance(0))
   await assert.rejects(reg(5))
@@ -125,6 +127,10 @@ test('전체 흐름, 권한, 동시 저장, 마감, 익명, 중복 추천, PNG, 
   const pending = await home(0)
   assert.equal(pending.received.length, 0)
   assert.deepEqual(pending.list, a.list.map(({ login }) => ({ login })))
+  await assert.rejects(
+    api('advance', { stage: 1, operation: randomUUID(), revision: a.revision }, admin),
+    { code: 'STALE_ADVANCE' },
+  )
   await advance(1)
   await assert.rejects(send(edge, tokens[0]))
   await assert.rejects(api('delete', { id: edge.id }, tokens[0]))
@@ -150,6 +156,8 @@ test('전체 흐름, 권한, 동시 저장, 마감, 익명, 중복 추천, PNG, 
   assert.doesNotMatch(JSON.stringify(shared), /"(?:giver|reason|video|id|edge|done)"/)
   const anonymousImage = await images('recommendations')
   assert.deepEqual(anonymousImage.rows, shared)
+  assert.deepEqual(anonymousImage.rows[1].received.map((r) => r.slot), [1, 2])
+  assert.ok(anonymousImage.rows[1].received.some((r) => !r.song))
   await assert.rejects(images('assignments'))
   await assert.rejects(api('image', { type: 'recommendations' }, tokens[0]))
   const ids = received.map((x) => x.song.id)
@@ -161,7 +169,7 @@ test('전체 흐름, 권한, 동시 저장, 마감, 익명, 중복 추천, PNG, 
   await api('select', { ids: [ids[1]] }, tokens[0])
   const otherPlayerView = await home(1)
   assert.deepEqual(otherPlayerView.list[0].received.map((r) => r.song.selected), [false, true])
-  assert.deepEqual((await images('performances')).rows[0].received.map((r) => r.slot), [2])
+  await assert.rejects(images('performances'), { code: 'INVALID_STAGE' })
   await advance(3)
   assert.ok((await home(0)).received.every((r) => /^test[0-4]$/.test(r.giver) && r.song.video === 'abcdefghijk'))
   assert.ok((await home(1)).list[0].received.every((r) => /^test[0-4]$/.test(r.giver) && r.song.reason === payload.reason))
@@ -175,12 +183,14 @@ test('전체 흐름, 권한, 동시 저장, 마감, 익명, 중복 추천, PNG, 
       receivedFrom.map((p) => p.login).sort(),
     )
   }
-  for (const type of ['recommendations', 'performances', 'assignments']) {
-    const d = await images(type)
-    assert.equal(d.rows.length, 5)
-    assert.deepEqual(d.rows.map((r) => r.login), a.list.map((p) => p.login))
-    assert.doesNotMatch(JSON.stringify(d.rows), /"name"|"id"|verifier|salt|token/)
-  }
+  await assert.rejects(images('recommendations'), { code: 'INVALID_STAGE' })
+  const finalImage = await images('performances')
+  assert.deepEqual(finalImage.rows, [{
+    login: 'test0',
+    received: [{ slot: 2, song: { title: payload.title, artist: payload.artist, selected: true } }],
+  }])
+  assert.equal(assignments.length, 5)
+  assert.doesNotMatch(JSON.stringify(assignments), /"name"|"id"|verifier|salt|token/)
   const reset = () => api('reset', { confirm: '초기화', stage: 4, operation: randomUUID() }, admin)
   const save = store.archive
   store.archive = async () => {
@@ -190,6 +200,7 @@ test('전체 흐름, 권한, 동시 저장, 마감, 익명, 중복 추천, PNG, 
   assert.equal((await home(0)).event.stage, 4)
   store.archive = save
   await reset()
+  assert.deepEqual(await api('stage'), { stage: 0 })
   assert.doesNotMatch(JSON.stringify(store.saved), /verifier|salt|pepper|token/)
   assert.equal((await store.read()).people.length, 0)
   await assert.rejects(home(0))
